@@ -1,0 +1,41 @@
+id: community
+version: 0.0.1
+kind: module
+api: 1
+critical: false
+requires:
+  - id: platform
+    api: 1
+  - id: moderation
+    api: 1
+optional:
+  - id: profiles
+    api: 1
+  - id: catalog
+    api: 1
+  - id: reviews
+    api: 1
+  - id: resources
+    api: 1
+  - id: media
+    api: 1
+  - id: notifications
+    api: 1
+capabilities:
+  - community.posts.read
+  - community.posts.write
+  - community.chat.read
+  - community.chat.write
+capability_requires:
+  community.posts.write:
+    - id: identity
+      api: 1
+  community.chat.read:
+    - id: identity
+      api: 1
+  community.chat.write:
+    - id: identity
+      api: 1
+specifications:
+  - docs/spec/social-content.md
+scenario_tests: {}
