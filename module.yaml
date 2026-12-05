@@ -9,6 +9,8 @@ requires:
   - id: moderation
     api: 1
 optional:
+  - id: identity
+    api: 1
   - id: profiles
     api: 1
   - id: catalog
