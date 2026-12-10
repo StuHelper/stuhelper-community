@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	sq "github.com/Masterminds/squirrel"
 	"github.com/StuHelper/stuhelper-community/posts"
@@ -249,4 +250,15 @@ func (r *Repository) SchoolSummary(ctx context.Context, schoolID string) (posts.
 		TotalPosts:     row.TotalPosts,
 		LatestRevision: row.LatestRevision,
 	}, nil
+}
+
+// PruneDeliveredOutbox deletes delivered outbox rows older than before via the SECURITY DEFINER helper.
+func (r *Repository) PruneDeliveredOutbox(ctx context.Context, before time.Time, limit int) (int64, error) {
+	if r == nil || r.Pool == nil || limit < 1 || limit > 1000 {
+		return 0, posts.ErrInvalid
+	}
+	return db.New(r.Pool).CallPruneDeliveredOutbox(ctx, db.CallPruneDeliveredOutboxParams{
+		Column1: pgtype.Timestamptz{Time: before.UTC(), Valid: true},
+		Column2: int32(limit),
+	})
 }

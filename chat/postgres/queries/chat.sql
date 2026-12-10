@@ -16,3 +16,6 @@ VALUES ($1, $2, $3, $4, $5);
 SELECT count(*)::bigint AS total_rooms, coalesce(max(revision), 0)::bigint AS latest_revision
 FROM community_chat.rooms
 WHERE school_id = $1 AND status = 'active';
+
+-- name: CallPruneDeliveredOutbox :one
+SELECT community_chat.prune_delivered_outbox($1::timestamptz, $2::integer)::bigint;
