@@ -11,6 +11,22 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const callPruneDeliveredOutbox = `-- name: CallPruneDeliveredOutbox :one
+SELECT community_posts.prune_delivered_outbox($1::timestamptz, $2::integer)::bigint
+`
+
+type CallPruneDeliveredOutboxParams struct {
+	Column1 pgtype.Timestamptz
+	Column2 int32
+}
+
+func (q *Queries) CallPruneDeliveredOutbox(ctx context.Context, arg CallPruneDeliveredOutboxParams) (int64, error) {
+	row := q.db.QueryRow(ctx, callPruneDeliveredOutbox, arg.Column1, arg.Column2)
+	var column_1 int64
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const createPost = `-- name: CreatePost :one
 INSERT INTO community_posts.posts (school_id, author_key, category, title, body)
 VALUES ($1, $2, $3, $4, $5)

@@ -111,4 +111,8 @@ func TestChatMigrationOutboxAndFilters(t *testing.T) {
 	if err := pool.QueryRow(ctx, `SELECT status FROM community_chat.outbox_events LIMIT 1`).Scan(&status); err != nil || status != "delivered" {
 		t.Fatalf("expected chat outbox status=delivered, got %q err=%v", status, err)
 	}
+	pruned, err := repo.PruneDeliveredOutbox(ctx, time.Now().UTC().Add(time.Hour), 100)
+	if err != nil || pruned != 1 {
+		t.Fatalf("PruneDeliveredOutbox expected 1, got %d err=%v", pruned, err)
+	}
 }

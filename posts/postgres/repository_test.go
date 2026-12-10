@@ -114,6 +114,10 @@ func TestPostsMigrationOutboxAndInbox(t *testing.T) {
 	if err := pool.QueryRow(ctx, `SELECT count(*) FROM community_posts.inbox_receipts WHERE event_id = $1::uuid`, delivered[0].ID).Scan(&receiptCount); err != nil || receiptCount != 1 {
 		t.Fatalf("expected 1 persisted inbox receipt, got count=%d err=%v", receiptCount, err)
 	}
+	pruned, err := repo.PruneDeliveredOutbox(ctx, time.Now().UTC().Add(time.Hour), 100)
+	if err != nil || pruned != 1 {
+		t.Fatalf("PruneDeliveredOutbox expected 1, got %d err=%v", pruned, err)
+	}
 }
 
 // SQL-SAFETY-01: verifies squirrel dynamic filters parameterize hostile values and reject bad sort/status enums.
