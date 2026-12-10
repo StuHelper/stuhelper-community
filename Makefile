@@ -7,9 +7,11 @@ setup:
 hooks:
 	pnpm run hooks
 check:
+	test -n "$(STUHELPER_COMMUNITY_TEST_DSN)" || (echo "Use scripts/check-with-postgres.sh"; exit 1)
 	pnpm exec stuhelper-check repository
 	pnpm exec stuhelper-check docs
-	test -z "$$(gofmt -l .)"
+	pnpm exec stuhelper-check standards --gates=go-pgxpool,go-sqlc,go-outbox,go-etag --require-l3-cache --require-outbox
+	test -z "$$(find . -name '*.go' -not -path './node_modules/*' -not -name '*.gen.go' -not -name '*.sql.go' -exec gofmt -l {} +)"
 	go vet ./...
 	go test -race ./...
 	go build ./...
