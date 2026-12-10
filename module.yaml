@@ -40,4 +40,13 @@ capability_requires:
       api: 1
 specifications:
   - docs/spec/social-content.md
-scenario_tests: {}
+scenario_tests:
+  MIGRATE-GOOSE-01:
+    - posts/postgres/repository_test.go#TestPostsMigrationOutboxAndInbox
+    - chat/postgres/repository_test.go#TestChatMigrationOutboxAndFilters
+  OUTBOX-LEASE-01:
+    - posts/postgres/repository_test.go#TestPostsOutboxSkipLockedLeaseExpiryAndDeadLetter
+  SQL-SAFETY-01:
+    - posts/postgres/repository_test.go#TestPostsListSQLSafetyAndFilters
+  CACHE-L3-ETAG-01:
+    - httpapi/handler_test.go#TestSchoolSummaryL3CoalescingLiveAuthAndConditionalETag

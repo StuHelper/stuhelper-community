@@ -15,4 +15,5 @@ jobs:
     uses: StuHelper/stuhelper-tooling/.github/workflows/go-checks.yml@v0.1.17
     with:
       name: Community checks
-      postgres: 'false'
+      postgres: 'true'
+      check-command: bash scripts/check-with-postgres.sh
