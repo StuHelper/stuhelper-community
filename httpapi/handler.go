@@ -73,6 +73,10 @@ type mutateObserver interface {
 	SetOnMutate(func(schoolID string))
 }
 
+type schoolRevisionReader interface {
+	SchoolRevision(ctx context.Context, schoolID string) (string, error)
+}
+
 // Register mounts community HTTP routes on mux and binds repository post-commit cache invalidation.
 func (h *Handler) Register(mux *http.ServeMux) {
 	if obs, ok := h.Posts.(mutateObserver); ok {
@@ -145,6 +149,30 @@ func (h *Handler) handleSchoolSummary(w http.ResponseWriter, r *http.Request) {
 		scope = "chat"
 	}
 	cacheKey := schoolID + ":" + scope
+	var stampParts []string
+	if canReadPosts {
+		if sr, ok := h.Posts.(schoolRevisionReader); ok {
+			rev, err := sr.SchoolRevision(r.Context(), schoolID)
+			if err != nil {
+				writeError(w, r, http.StatusServiceUnavailable, "module_unavailable", "failed to load community summary")
+				return
+			}
+			stampParts = append(stampParts, "p="+rev)
+		}
+	}
+	if canReadChat {
+		if sr, ok := h.Chat.(schoolRevisionReader); ok {
+			rev, err := sr.SchoolRevision(r.Context(), schoolID)
+			if err != nil {
+				writeError(w, r, http.StatusServiceUnavailable, "module_unavailable", "failed to load community summary")
+				return
+			}
+			stampParts = append(stampParts, "c="+rev)
+		}
+	}
+	if len(stampParts) > 0 {
+		cacheKey += ":" + strings.Join(stampParts, ":")
+	}
 
 	payload, err := h.summaryCache().Get(r.Context(), cacheKey, func(ctx context.Context) (transport.EncodedPayload, error) {
 		overview := SchoolOverview{SchoolID: schoolID}
