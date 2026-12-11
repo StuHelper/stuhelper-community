@@ -36,7 +36,7 @@ type SchoolOverview struct {
 // and RespondConditionalBytes so concurrent cold reads coalesce and 304 responses do zero serialization.
 type Handler struct {
 	Authorizer community.Authorizer
-	Posts      posts.Repository
+	Posts      posts.SummaryReader
 	Chat       chat.Repository
 	CacheTTL   time.Duration
 	CacheSize  int

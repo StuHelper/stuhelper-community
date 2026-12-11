@@ -47,19 +47,13 @@ type stubPostsRepo struct {
 
 func (s *stubPostsRepo) SetOnMutate(fn func(string)) { s.onMutate = fn }
 
-func (s *stubPostsRepo) Create(_ context.Context, in posts.CreateInput) (posts.Post, error) {
+func (s *stubPostsRepo) SimulateCreate(schoolID string) {
 	s.total.Add(1)
 	if s.onMutate != nil {
-		s.onMutate(in.SchoolID)
+		s.onMutate(schoolID)
 	}
-	return posts.Post{SchoolID: in.SchoolID, Title: in.Title, Revision: 1}, nil
 }
-func (s *stubPostsRepo) Get(context.Context, string, string) (posts.Post, error) {
-	return posts.Post{}, community.ErrNotImplemented
-}
-func (s *stubPostsRepo) List(context.Context, posts.ListFilter) ([]posts.Post, error) {
-	return nil, community.ErrNotImplemented
-}
+
 func (s *stubPostsRepo) SchoolSummary(_ context.Context, schoolID string) (posts.SchoolSummary, error) {
 	s.calls.Add(1)
 	if s.delay > 0 {
@@ -90,7 +84,7 @@ func (s *stubChatRepo) SchoolSummary(_ context.Context, schoolID string) (chat.S
 // CACHE-L3-ETAG-01: verifies 50 concurrent cold reads coalesce to 1 DB read,
 // matching ETag returns 304 with 0 DB reads after live auth, capability-scoped
 // authorization hides chat counts when chat.read is denied, revoked auth immediately
-// returns 403 even with matching ETag, and Create automatically invalidates the cache
+// returns 403 even with matching ETag, and mutations automatically invalidate the cache
 // without racing concurrent readers.
 func TestSchoolSummaryL3CoalescingLiveAuthAndConditionalETag(t *testing.T) {
 	auth := &testAuth{}
@@ -107,7 +101,6 @@ func TestSchoolSummaryL3CoalescingLiveAuthAndConditionalETag(t *testing.T) {
 	mux := http.NewServeMux()
 	h.Register(mux)
 
-	// Concurrent invalidation and first cold read must be race-free under -race.
 	var raceWG sync.WaitGroup
 	raceWG.Add(1)
 	go func() {
@@ -144,7 +137,6 @@ func TestSchoolSummaryL3CoalescingLiveAuthAndConditionalETag(t *testing.T) {
 		t.Fatal("missing ETag header on 200 response")
 	}
 
-	// Posts-only caller must not see total_rooms and must get a distinct capability-scoped ETag.
 	auth.chatForbidden.Store(true)
 	reqPostsOnly := httptest.NewRequest("GET", "/api/v1/community/schools/buaa/summary", nil)
 	reqPostsOnly.Header.Set("X-Test-User", "u2")
@@ -169,7 +161,6 @@ func TestSchoolSummaryL3CoalescingLiveAuthAndConditionalETag(t *testing.T) {
 	}
 	auth.chatForbidden.Store(false)
 
-	// Conditional request with matching ETag must hit L3 cache, skip DB, and return 304.
 	req304 := httptest.NewRequest("GET", "/api/v1/community/schools/buaa/summary", nil)
 	req304.Header.Set("X-Test-User", "u1")
 	req304.Header.Set("If-None-Match", etag)
@@ -182,7 +173,6 @@ func TestSchoolSummaryL3CoalescingLiveAuthAndConditionalETag(t *testing.T) {
 		t.Fatalf("304 triggered unexpected DB load: calls=%d", pRepo.calls.Load())
 	}
 
-	// Revoking user permission must return 403 immediately even with matching ETag.
 	auth.forbidden.Store(true)
 	req403 := httptest.NewRequest("GET", "/api/v1/community/schools/buaa/summary", nil)
 	req403.Header.Set("X-Test-User", "u1")
@@ -193,12 +183,8 @@ func TestSchoolSummaryL3CoalescingLiveAuthAndConditionalETag(t *testing.T) {
 		t.Fatalf("revoked user got %d instead of 403 with matching ETag", rec403.Code)
 	}
 
-	// Restore permission, create a post (which triggers bound post-commit invalidation),
-	// and confirm old ETag immediately returns fresh 200 + updated ETag.
 	auth.forbidden.Store(false)
-	if _, err := pRepo.Create(t.Context(), posts.CreateInput{SchoolID: "buaa", Title: "Fresh post"}); err != nil {
-		t.Fatal(err)
-	}
+	pRepo.SimulateCreate("buaa")
 	reqNew := httptest.NewRequest("GET", "/api/v1/community/schools/buaa/summary", nil)
 	reqNew.Header.Set("X-Test-User", "u1")
 	reqNew.Header.Set("If-None-Match", etag)

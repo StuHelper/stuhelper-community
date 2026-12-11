@@ -11,95 +11,601 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
-const callPruneDeliveredOutbox = `-- name: CallPruneDeliveredOutbox :one
-SELECT community_posts.prune_delivered_outbox($1::timestamptz, $2::integer)::bigint
+const adjustPostCollectCount = `-- name: AdjustPostCollectCount :one
+UPDATE community_posts.posts
+SET collect_count = collect_count + $3
+WHERE school_id = $1 AND id = $2
+RETURNING collect_count
 `
 
-type CallPruneDeliveredOutboxParams struct {
-	Column1 pgtype.Timestamptz
-	Column2 int32
+type AdjustPostCollectCountParams struct {
+	SchoolID     string
+	ID           string
+	CollectCount int32
 }
 
-func (q *Queries) CallPruneDeliveredOutbox(ctx context.Context, arg CallPruneDeliveredOutboxParams) (int64, error) {
-	row := q.db.QueryRow(ctx, callPruneDeliveredOutbox, arg.Column1, arg.Column2)
-	var column_1 int64
-	err := row.Scan(&column_1)
-	return column_1, err
+func (q *Queries) AdjustPostCollectCount(ctx context.Context, arg AdjustPostCollectCountParams) (int32, error) {
+	row := q.db.QueryRow(ctx, adjustPostCollectCount, arg.SchoolID, arg.ID, arg.CollectCount)
+	var collect_count int32
+	err := row.Scan(&collect_count)
+	return collect_count, err
 }
 
-const createPost = `-- name: CreatePost :one
-INSERT INTO community_posts.posts (school_id, author_key, category, title, body)
-VALUES ($1, $2, $3, $4, $5)
-RETURNING id::text, school_id, author_key, category, title, body, status, revision, created_at, updated_at
+const adjustPostComments = `-- name: AdjustPostComments :execrows
+UPDATE community_posts.posts
+SET comment_count = comment_count + $3
+WHERE school_id = $1 AND id = $2
 `
 
-type CreatePostParams struct {
+type AdjustPostCommentsParams struct {
+	SchoolID     string
+	ID           string
+	CommentCount int32
+}
+
+func (q *Queries) AdjustPostComments(ctx context.Context, arg AdjustPostCommentsParams) (int64, error) {
+	result, err := q.db.Exec(ctx, adjustPostComments, arg.SchoolID, arg.ID, arg.CommentCount)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const adjustPostLikeCount = `-- name: AdjustPostLikeCount :one
+UPDATE community_posts.posts
+SET like_count = like_count + $3
+WHERE school_id = $1 AND id = $2
+RETURNING like_count
+`
+
+type AdjustPostLikeCountParams struct {
 	SchoolID  string
-	AuthorKey string
-	Category  string
-	Title     string
-	Body      string
-}
-
-type CreatePostRow struct {
 	ID        string
-	SchoolID  string
-	AuthorKey string
-	Category  string
-	Title     string
-	Body      string
-	Status    string
-	Revision  int64
-	CreatedAt pgtype.Timestamptz
-	UpdatedAt pgtype.Timestamptz
+	LikeCount int32
 }
 
-func (q *Queries) CreatePost(ctx context.Context, arg CreatePostParams) (CreatePostRow, error) {
-	row := q.db.QueryRow(ctx, createPost,
+func (q *Queries) AdjustPostLikeCount(ctx context.Context, arg AdjustPostLikeCountParams) (int32, error) {
+	row := q.db.QueryRow(ctx, adjustPostLikeCount, arg.SchoolID, arg.ID, arg.LikeCount)
+	var like_count int32
+	err := row.Scan(&like_count)
+	return like_count, err
+}
+
+const boyaMaterialsCourseRevision = `-- name: BoyaMaterialsCourseRevision :one
+SELECT count(*)::bigint AS total_materials,
+       coalesce(sum(revision), 0)::bigint AS revision_sum,
+       coalesce(bit_xor(hashtextextended(id || ':' || revision::text || ':' || state, 0)), 0)::bigint AS digest
+FROM community_posts.boya_materials
+WHERE school_id = $1 AND boya_course_id = $2
+`
+
+type BoyaMaterialsCourseRevisionParams struct {
+	SchoolID     string
+	BoyaCourseID string
+}
+
+type BoyaMaterialsCourseRevisionRow struct {
+	TotalMaterials int64
+	RevisionSum    int64
+	Digest         int64
+}
+
+func (q *Queries) BoyaMaterialsCourseRevision(ctx context.Context, arg BoyaMaterialsCourseRevisionParams) (BoyaMaterialsCourseRevisionRow, error) {
+	row := q.db.QueryRow(ctx, boyaMaterialsCourseRevision, arg.SchoolID, arg.BoyaCourseID)
+	var i BoyaMaterialsCourseRevisionRow
+	err := row.Scan(&i.TotalMaterials, &i.RevisionSum, &i.Digest)
+	return i, err
+}
+
+const commentsPostRevision = `-- name: CommentsPostRevision :one
+SELECT count(*)::bigint AS total_comments,
+       coalesce(sum(revision), 0)::bigint AS revision_sum,
+       coalesce(bit_xor(hashtextextended(id || ':' || revision::text || ':' || state, 0)), 0)::bigint AS digest
+FROM community_posts.comments
+WHERE school_id = $1 AND post_id = $2
+`
+
+type CommentsPostRevisionParams struct {
+	SchoolID string
+	PostID   string
+}
+
+type CommentsPostRevisionRow struct {
+	TotalComments int64
+	RevisionSum   int64
+	Digest        int64
+}
+
+func (q *Queries) CommentsPostRevision(ctx context.Context, arg CommentsPostRevisionParams) (CommentsPostRevisionRow, error) {
+	row := q.db.QueryRow(ctx, commentsPostRevision, arg.SchoolID, arg.PostID)
+	var i CommentsPostRevisionRow
+	err := row.Scan(&i.TotalComments, &i.RevisionSum, &i.Digest)
+	return i, err
+}
+
+const deleteReaction = `-- name: DeleteReaction :execrows
+DELETE FROM community_posts.reactions
+WHERE school_id = $1 AND post_id = $2 AND actor_issuer = $3 AND actor_subject = $4 AND action = $5
+`
+
+type DeleteReactionParams struct {
+	SchoolID     string
+	PostID       string
+	ActorIssuer  string
+	ActorSubject string
+	Action       string
+}
+
+func (q *Queries) DeleteReaction(ctx context.Context, arg DeleteReactionParams) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteReaction,
 		arg.SchoolID,
-		arg.AuthorKey,
-		arg.Category,
-		arg.Title,
-		arg.Body,
+		arg.PostID,
+		arg.ActorIssuer,
+		arg.ActorSubject,
+		arg.Action,
 	)
-	var i CreatePostRow
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const getBoyaMaterial = `-- name: GetBoyaMaterial :one
+SELECT id, school_id, author_issuer, author_subject, state, revision, created_at, updated_at, anonymous,
+       boya_course_id, title, description, tags, images, media_revision,
+       attendance_tags, check_in_qr_payload, check_in_image, check_out_qr_payload, check_out_image
+FROM community_posts.boya_materials
+WHERE id = $1 AND school_id = $2
+`
+
+type GetBoyaMaterialParams struct {
+	ID       string
+	SchoolID string
+}
+
+type GetBoyaMaterialRow struct {
+	ID                string
+	SchoolID          string
+	AuthorIssuer      string
+	AuthorSubject     string
+	State             string
+	Revision          int64
+	CreatedAt         pgtype.Timestamptz
+	UpdatedAt         pgtype.Timestamptz
+	Anonymous         bool
+	BoyaCourseID      string
+	Title             string
+	Description       string
+	Tags              []string
+	Images            []string
+	MediaRevision     int64
+	AttendanceTags    []byte
+	CheckInQrPayload  string
+	CheckInImage      string
+	CheckOutQrPayload string
+	CheckOutImage     string
+}
+
+func (q *Queries) GetBoyaMaterial(ctx context.Context, arg GetBoyaMaterialParams) (GetBoyaMaterialRow, error) {
+	row := q.db.QueryRow(ctx, getBoyaMaterial, arg.ID, arg.SchoolID)
+	var i GetBoyaMaterialRow
 	err := row.Scan(
 		&i.ID,
 		&i.SchoolID,
-		&i.AuthorKey,
-		&i.Category,
-		&i.Title,
-		&i.Body,
-		&i.Status,
+		&i.AuthorIssuer,
+		&i.AuthorSubject,
+		&i.State,
 		&i.Revision,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.Anonymous,
+		&i.BoyaCourseID,
+		&i.Title,
+		&i.Description,
+		&i.Tags,
+		&i.Images,
+		&i.MediaRevision,
+		&i.AttendanceTags,
+		&i.CheckInQrPayload,
+		&i.CheckInImage,
+		&i.CheckOutQrPayload,
+		&i.CheckOutImage,
+	)
+	return i, err
+}
+
+const getBoyaMaterialByID = `-- name: GetBoyaMaterialByID :one
+SELECT id, school_id, author_issuer, author_subject, state, revision, created_at, updated_at, anonymous,
+       boya_course_id, title, description, tags, images, media_revision,
+       attendance_tags, check_in_qr_payload, check_in_image, check_out_qr_payload, check_out_image
+FROM community_posts.boya_materials
+WHERE id = $1
+`
+
+type GetBoyaMaterialByIDRow struct {
+	ID                string
+	SchoolID          string
+	AuthorIssuer      string
+	AuthorSubject     string
+	State             string
+	Revision          int64
+	CreatedAt         pgtype.Timestamptz
+	UpdatedAt         pgtype.Timestamptz
+	Anonymous         bool
+	BoyaCourseID      string
+	Title             string
+	Description       string
+	Tags              []string
+	Images            []string
+	MediaRevision     int64
+	AttendanceTags    []byte
+	CheckInQrPayload  string
+	CheckInImage      string
+	CheckOutQrPayload string
+	CheckOutImage     string
+}
+
+func (q *Queries) GetBoyaMaterialByID(ctx context.Context, id string) (GetBoyaMaterialByIDRow, error) {
+	row := q.db.QueryRow(ctx, getBoyaMaterialByID, id)
+	var i GetBoyaMaterialByIDRow
+	err := row.Scan(
+		&i.ID,
+		&i.SchoolID,
+		&i.AuthorIssuer,
+		&i.AuthorSubject,
+		&i.State,
+		&i.Revision,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.Anonymous,
+		&i.BoyaCourseID,
+		&i.Title,
+		&i.Description,
+		&i.Tags,
+		&i.Images,
+		&i.MediaRevision,
+		&i.AttendanceTags,
+		&i.CheckInQrPayload,
+		&i.CheckInImage,
+		&i.CheckOutQrPayload,
+		&i.CheckOutImage,
+	)
+	return i, err
+}
+
+const getBoyaMaterialByIDForUpdate = `-- name: GetBoyaMaterialByIDForUpdate :one
+SELECT id, school_id, author_issuer, author_subject, state, revision, created_at, updated_at, anonymous,
+       boya_course_id, title, description, tags, images, media_revision,
+       attendance_tags, check_in_qr_payload, check_in_image, check_out_qr_payload, check_out_image
+FROM community_posts.boya_materials
+WHERE id = $1
+FOR UPDATE
+`
+
+type GetBoyaMaterialByIDForUpdateRow struct {
+	ID                string
+	SchoolID          string
+	AuthorIssuer      string
+	AuthorSubject     string
+	State             string
+	Revision          int64
+	CreatedAt         pgtype.Timestamptz
+	UpdatedAt         pgtype.Timestamptz
+	Anonymous         bool
+	BoyaCourseID      string
+	Title             string
+	Description       string
+	Tags              []string
+	Images            []string
+	MediaRevision     int64
+	AttendanceTags    []byte
+	CheckInQrPayload  string
+	CheckInImage      string
+	CheckOutQrPayload string
+	CheckOutImage     string
+}
+
+func (q *Queries) GetBoyaMaterialByIDForUpdate(ctx context.Context, id string) (GetBoyaMaterialByIDForUpdateRow, error) {
+	row := q.db.QueryRow(ctx, getBoyaMaterialByIDForUpdate, id)
+	var i GetBoyaMaterialByIDForUpdateRow
+	err := row.Scan(
+		&i.ID,
+		&i.SchoolID,
+		&i.AuthorIssuer,
+		&i.AuthorSubject,
+		&i.State,
+		&i.Revision,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.Anonymous,
+		&i.BoyaCourseID,
+		&i.Title,
+		&i.Description,
+		&i.Tags,
+		&i.Images,
+		&i.MediaRevision,
+		&i.AttendanceTags,
+		&i.CheckInQrPayload,
+		&i.CheckInImage,
+		&i.CheckOutQrPayload,
+		&i.CheckOutImage,
+	)
+	return i, err
+}
+
+const getBoyaMaterialForUpdate = `-- name: GetBoyaMaterialForUpdate :one
+SELECT id, school_id, author_issuer, author_subject, state, revision, created_at, updated_at, anonymous,
+       boya_course_id, title, description, tags, images, media_revision,
+       attendance_tags, check_in_qr_payload, check_in_image, check_out_qr_payload, check_out_image
+FROM community_posts.boya_materials
+WHERE id = $1 AND school_id = $2
+FOR UPDATE
+`
+
+type GetBoyaMaterialForUpdateParams struct {
+	ID       string
+	SchoolID string
+}
+
+type GetBoyaMaterialForUpdateRow struct {
+	ID                string
+	SchoolID          string
+	AuthorIssuer      string
+	AuthorSubject     string
+	State             string
+	Revision          int64
+	CreatedAt         pgtype.Timestamptz
+	UpdatedAt         pgtype.Timestamptz
+	Anonymous         bool
+	BoyaCourseID      string
+	Title             string
+	Description       string
+	Tags              []string
+	Images            []string
+	MediaRevision     int64
+	AttendanceTags    []byte
+	CheckInQrPayload  string
+	CheckInImage      string
+	CheckOutQrPayload string
+	CheckOutImage     string
+}
+
+func (q *Queries) GetBoyaMaterialForUpdate(ctx context.Context, arg GetBoyaMaterialForUpdateParams) (GetBoyaMaterialForUpdateRow, error) {
+	row := q.db.QueryRow(ctx, getBoyaMaterialForUpdate, arg.ID, arg.SchoolID)
+	var i GetBoyaMaterialForUpdateRow
+	err := row.Scan(
+		&i.ID,
+		&i.SchoolID,
+		&i.AuthorIssuer,
+		&i.AuthorSubject,
+		&i.State,
+		&i.Revision,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.Anonymous,
+		&i.BoyaCourseID,
+		&i.Title,
+		&i.Description,
+		&i.Tags,
+		&i.Images,
+		&i.MediaRevision,
+		&i.AttendanceTags,
+		&i.CheckInQrPayload,
+		&i.CheckInImage,
+		&i.CheckOutQrPayload,
+		&i.CheckOutImage,
+	)
+	return i, err
+}
+
+const getComment = `-- name: GetComment :one
+SELECT id, school_id, author_issuer, author_subject, state, revision, created_at, updated_at, anonymous,
+       post_id, body
+FROM community_posts.comments
+WHERE id = $1 AND school_id = $2
+`
+
+type GetCommentParams struct {
+	ID       string
+	SchoolID string
+}
+
+type GetCommentRow struct {
+	ID            string
+	SchoolID      string
+	AuthorIssuer  string
+	AuthorSubject string
+	State         string
+	Revision      int64
+	CreatedAt     pgtype.Timestamptz
+	UpdatedAt     pgtype.Timestamptz
+	Anonymous     bool
+	PostID        string
+	Body          string
+}
+
+func (q *Queries) GetComment(ctx context.Context, arg GetCommentParams) (GetCommentRow, error) {
+	row := q.db.QueryRow(ctx, getComment, arg.ID, arg.SchoolID)
+	var i GetCommentRow
+	err := row.Scan(
+		&i.ID,
+		&i.SchoolID,
+		&i.AuthorIssuer,
+		&i.AuthorSubject,
+		&i.State,
+		&i.Revision,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.Anonymous,
+		&i.PostID,
+		&i.Body,
+	)
+	return i, err
+}
+
+const getCommentByID = `-- name: GetCommentByID :one
+SELECT id, school_id, author_issuer, author_subject, state, revision, created_at, updated_at, anonymous,
+       post_id, body
+FROM community_posts.comments
+WHERE id = $1
+`
+
+type GetCommentByIDRow struct {
+	ID            string
+	SchoolID      string
+	AuthorIssuer  string
+	AuthorSubject string
+	State         string
+	Revision      int64
+	CreatedAt     pgtype.Timestamptz
+	UpdatedAt     pgtype.Timestamptz
+	Anonymous     bool
+	PostID        string
+	Body          string
+}
+
+func (q *Queries) GetCommentByID(ctx context.Context, id string) (GetCommentByIDRow, error) {
+	row := q.db.QueryRow(ctx, getCommentByID, id)
+	var i GetCommentByIDRow
+	err := row.Scan(
+		&i.ID,
+		&i.SchoolID,
+		&i.AuthorIssuer,
+		&i.AuthorSubject,
+		&i.State,
+		&i.Revision,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.Anonymous,
+		&i.PostID,
+		&i.Body,
+	)
+	return i, err
+}
+
+const getCommentByIDForUpdate = `-- name: GetCommentByIDForUpdate :one
+SELECT id, school_id, author_issuer, author_subject, state, revision, created_at, updated_at, anonymous,
+       post_id, body
+FROM community_posts.comments
+WHERE id = $1
+FOR UPDATE
+`
+
+type GetCommentByIDForUpdateRow struct {
+	ID            string
+	SchoolID      string
+	AuthorIssuer  string
+	AuthorSubject string
+	State         string
+	Revision      int64
+	CreatedAt     pgtype.Timestamptz
+	UpdatedAt     pgtype.Timestamptz
+	Anonymous     bool
+	PostID        string
+	Body          string
+}
+
+func (q *Queries) GetCommentByIDForUpdate(ctx context.Context, id string) (GetCommentByIDForUpdateRow, error) {
+	row := q.db.QueryRow(ctx, getCommentByIDForUpdate, id)
+	var i GetCommentByIDForUpdateRow
+	err := row.Scan(
+		&i.ID,
+		&i.SchoolID,
+		&i.AuthorIssuer,
+		&i.AuthorSubject,
+		&i.State,
+		&i.Revision,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.Anonymous,
+		&i.PostID,
+		&i.Body,
+	)
+	return i, err
+}
+
+const getCommentForUpdate = `-- name: GetCommentForUpdate :one
+SELECT id, school_id, author_issuer, author_subject, state, revision, created_at, updated_at, anonymous,
+       post_id, body
+FROM community_posts.comments
+WHERE id = $1 AND school_id = $2
+FOR UPDATE
+`
+
+type GetCommentForUpdateParams struct {
+	ID       string
+	SchoolID string
+}
+
+type GetCommentForUpdateRow struct {
+	ID            string
+	SchoolID      string
+	AuthorIssuer  string
+	AuthorSubject string
+	State         string
+	Revision      int64
+	CreatedAt     pgtype.Timestamptz
+	UpdatedAt     pgtype.Timestamptz
+	Anonymous     bool
+	PostID        string
+	Body          string
+}
+
+func (q *Queries) GetCommentForUpdate(ctx context.Context, arg GetCommentForUpdateParams) (GetCommentForUpdateRow, error) {
+	row := q.db.QueryRow(ctx, getCommentForUpdate, arg.ID, arg.SchoolID)
+	var i GetCommentForUpdateRow
+	err := row.Scan(
+		&i.ID,
+		&i.SchoolID,
+		&i.AuthorIssuer,
+		&i.AuthorSubject,
+		&i.State,
+		&i.Revision,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.Anonymous,
+		&i.PostID,
+		&i.Body,
 	)
 	return i, err
 }
 
 const getPost = `-- name: GetPost :one
-SELECT id::text, school_id, author_key, category, title, body, status, revision, created_at, updated_at
+SELECT id, school_id, author_issuer, author_subject, state, revision, created_at, updated_at, anonymous,
+       zone, channel, title, body, tags, images, media_revision, linked_target, mutual_aid,
+       like_count, collect_count, comment_count, coalesce(boya_course_id, '')::text AS boya_course_id
 FROM community_posts.posts
 WHERE id = $1 AND school_id = $2
 `
 
 type GetPostParams struct {
-	ID       pgtype.UUID
+	ID       string
 	SchoolID string
 }
 
 type GetPostRow struct {
-	ID        string
-	SchoolID  string
-	AuthorKey string
-	Category  string
-	Title     string
-	Body      string
-	Status    string
-	Revision  int64
-	CreatedAt pgtype.Timestamptz
-	UpdatedAt pgtype.Timestamptz
+	ID            string
+	SchoolID      string
+	AuthorIssuer  string
+	AuthorSubject string
+	State         string
+	Revision      int64
+	CreatedAt     pgtype.Timestamptz
+	UpdatedAt     pgtype.Timestamptz
+	Anonymous     bool
+	Zone          string
+	Channel       string
+	Title         string
+	Body          string
+	Tags          []string
+	Images        []string
+	MediaRevision int64
+	LinkedTarget  []byte
+	MutualAid     []byte
+	LikeCount     int32
+	CollectCount  int32
+	CommentCount  int32
+	BoyaCourseID  string
 }
 
 func (q *Queries) GetPost(ctx context.Context, arg GetPostParams) (GetPostRow, error) {
@@ -108,56 +614,580 @@ func (q *Queries) GetPost(ctx context.Context, arg GetPostParams) (GetPostRow, e
 	err := row.Scan(
 		&i.ID,
 		&i.SchoolID,
-		&i.AuthorKey,
-		&i.Category,
-		&i.Title,
-		&i.Body,
-		&i.Status,
+		&i.AuthorIssuer,
+		&i.AuthorSubject,
+		&i.State,
 		&i.Revision,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.Anonymous,
+		&i.Zone,
+		&i.Channel,
+		&i.Title,
+		&i.Body,
+		&i.Tags,
+		&i.Images,
+		&i.MediaRevision,
+		&i.LinkedTarget,
+		&i.MutualAid,
+		&i.LikeCount,
+		&i.CollectCount,
+		&i.CommentCount,
+		&i.BoyaCourseID,
 	)
 	return i, err
 }
 
-const insertAudit = `-- name: InsertAudit :exec
-INSERT INTO community_posts.audit (actor, action, target, school_id, payload)
-VALUES ($1, $2, $3, $4, $5)
+const getPostByID = `-- name: GetPostByID :one
+SELECT id, school_id, author_issuer, author_subject, state, revision, created_at, updated_at, anonymous,
+       zone, channel, title, body, tags, images, media_revision, linked_target, mutual_aid,
+       like_count, collect_count, comment_count, coalesce(boya_course_id, '')::text AS boya_course_id
+FROM community_posts.posts
+WHERE id = $1
 `
 
-type InsertAuditParams struct {
-	Actor    string
-	Action   string
-	Target   string
-	SchoolID string
-	Payload  []byte
+type GetPostByIDRow struct {
+	ID            string
+	SchoolID      string
+	AuthorIssuer  string
+	AuthorSubject string
+	State         string
+	Revision      int64
+	CreatedAt     pgtype.Timestamptz
+	UpdatedAt     pgtype.Timestamptz
+	Anonymous     bool
+	Zone          string
+	Channel       string
+	Title         string
+	Body          string
+	Tags          []string
+	Images        []string
+	MediaRevision int64
+	LinkedTarget  []byte
+	MutualAid     []byte
+	LikeCount     int32
+	CollectCount  int32
+	CommentCount  int32
+	BoyaCourseID  string
 }
 
-func (q *Queries) InsertAudit(ctx context.Context, arg InsertAuditParams) error {
-	_, err := q.db.Exec(ctx, insertAudit,
-		arg.Actor,
-		arg.Action,
-		arg.Target,
+func (q *Queries) GetPostByID(ctx context.Context, id string) (GetPostByIDRow, error) {
+	row := q.db.QueryRow(ctx, getPostByID, id)
+	var i GetPostByIDRow
+	err := row.Scan(
+		&i.ID,
+		&i.SchoolID,
+		&i.AuthorIssuer,
+		&i.AuthorSubject,
+		&i.State,
+		&i.Revision,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.Anonymous,
+		&i.Zone,
+		&i.Channel,
+		&i.Title,
+		&i.Body,
+		&i.Tags,
+		&i.Images,
+		&i.MediaRevision,
+		&i.LinkedTarget,
+		&i.MutualAid,
+		&i.LikeCount,
+		&i.CollectCount,
+		&i.CommentCount,
+		&i.BoyaCourseID,
+	)
+	return i, err
+}
+
+const getPostByIDForUpdate = `-- name: GetPostByIDForUpdate :one
+SELECT id, school_id, author_issuer, author_subject, state, revision, created_at, updated_at, anonymous,
+       zone, channel, title, body, tags, images, media_revision, linked_target, mutual_aid,
+       like_count, collect_count, comment_count, coalesce(boya_course_id, '')::text AS boya_course_id
+FROM community_posts.posts
+WHERE id = $1
+FOR UPDATE
+`
+
+type GetPostByIDForUpdateRow struct {
+	ID            string
+	SchoolID      string
+	AuthorIssuer  string
+	AuthorSubject string
+	State         string
+	Revision      int64
+	CreatedAt     pgtype.Timestamptz
+	UpdatedAt     pgtype.Timestamptz
+	Anonymous     bool
+	Zone          string
+	Channel       string
+	Title         string
+	Body          string
+	Tags          []string
+	Images        []string
+	MediaRevision int64
+	LinkedTarget  []byte
+	MutualAid     []byte
+	LikeCount     int32
+	CollectCount  int32
+	CommentCount  int32
+	BoyaCourseID  string
+}
+
+func (q *Queries) GetPostByIDForUpdate(ctx context.Context, id string) (GetPostByIDForUpdateRow, error) {
+	row := q.db.QueryRow(ctx, getPostByIDForUpdate, id)
+	var i GetPostByIDForUpdateRow
+	err := row.Scan(
+		&i.ID,
+		&i.SchoolID,
+		&i.AuthorIssuer,
+		&i.AuthorSubject,
+		&i.State,
+		&i.Revision,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.Anonymous,
+		&i.Zone,
+		&i.Channel,
+		&i.Title,
+		&i.Body,
+		&i.Tags,
+		&i.Images,
+		&i.MediaRevision,
+		&i.LinkedTarget,
+		&i.MutualAid,
+		&i.LikeCount,
+		&i.CollectCount,
+		&i.CommentCount,
+		&i.BoyaCourseID,
+	)
+	return i, err
+}
+
+const getPostForUpdate = `-- name: GetPostForUpdate :one
+SELECT id, school_id, author_issuer, author_subject, state, revision, created_at, updated_at, anonymous,
+       zone, channel, title, body, tags, images, media_revision, linked_target, mutual_aid,
+       like_count, collect_count, comment_count, coalesce(boya_course_id, '')::text AS boya_course_id
+FROM community_posts.posts
+WHERE id = $1 AND school_id = $2
+FOR UPDATE
+`
+
+type GetPostForUpdateParams struct {
+	ID       string
+	SchoolID string
+}
+
+type GetPostForUpdateRow struct {
+	ID            string
+	SchoolID      string
+	AuthorIssuer  string
+	AuthorSubject string
+	State         string
+	Revision      int64
+	CreatedAt     pgtype.Timestamptz
+	UpdatedAt     pgtype.Timestamptz
+	Anonymous     bool
+	Zone          string
+	Channel       string
+	Title         string
+	Body          string
+	Tags          []string
+	Images        []string
+	MediaRevision int64
+	LinkedTarget  []byte
+	MutualAid     []byte
+	LikeCount     int32
+	CollectCount  int32
+	CommentCount  int32
+	BoyaCourseID  string
+}
+
+func (q *Queries) GetPostForUpdate(ctx context.Context, arg GetPostForUpdateParams) (GetPostForUpdateRow, error) {
+	row := q.db.QueryRow(ctx, getPostForUpdate, arg.ID, arg.SchoolID)
+	var i GetPostForUpdateRow
+	err := row.Scan(
+		&i.ID,
+		&i.SchoolID,
+		&i.AuthorIssuer,
+		&i.AuthorSubject,
+		&i.State,
+		&i.Revision,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.Anonymous,
+		&i.Zone,
+		&i.Channel,
+		&i.Title,
+		&i.Body,
+		&i.Tags,
+		&i.Images,
+		&i.MediaRevision,
+		&i.LinkedTarget,
+		&i.MutualAid,
+		&i.LikeCount,
+		&i.CollectCount,
+		&i.CommentCount,
+		&i.BoyaCourseID,
+	)
+	return i, err
+}
+
+const getReactionState = `-- name: GetReactionState :one
+SELECT coalesce(bool_or(action = 'like'), false)::boolean AS liked,
+       coalesce(bool_or(action = 'collect'), false)::boolean AS collected
+FROM community_posts.reactions
+WHERE school_id = $1 AND post_id = $2 AND actor_issuer = $3 AND actor_subject = $4
+`
+
+type GetReactionStateParams struct {
+	SchoolID     string
+	PostID       string
+	ActorIssuer  string
+	ActorSubject string
+}
+
+type GetReactionStateRow struct {
+	Liked     bool
+	Collected bool
+}
+
+func (q *Queries) GetReactionState(ctx context.Context, arg GetReactionStateParams) (GetReactionStateRow, error) {
+	row := q.db.QueryRow(ctx, getReactionState,
 		arg.SchoolID,
-		arg.Payload,
+		arg.PostID,
+		arg.ActorIssuer,
+		arg.ActorSubject,
+	)
+	var i GetReactionStateRow
+	err := row.Scan(&i.Liked, &i.Collected)
+	return i, err
+}
+
+const insertBoyaMaterial = `-- name: InsertBoyaMaterial :exec
+INSERT INTO community_posts.boya_materials (
+    id, school_id, boya_course_id, author_issuer, author_subject, title, description, tags, images,
+    media_revision, anonymous, state, revision, created_at, updated_at,
+    attendance_tags, check_in_qr_payload, check_in_image, check_out_qr_payload, check_out_image
+) VALUES (
+    $1, $2, $3, $4, $5, $6, $7, $8, $9,
+    $10, $11, $12, $13, $14, $15,
+    $16, $17, $18, $19, $20
+)
+`
+
+type InsertBoyaMaterialParams struct {
+	ID                string
+	SchoolID          string
+	BoyaCourseID      string
+	AuthorIssuer      string
+	AuthorSubject     string
+	Title             string
+	Description       string
+	Tags              []string
+	Images            []string
+	MediaRevision     int64
+	Anonymous         bool
+	State             string
+	Revision          int64
+	CreatedAt         pgtype.Timestamptz
+	UpdatedAt         pgtype.Timestamptz
+	AttendanceTags    []byte
+	CheckInQrPayload  string
+	CheckInImage      string
+	CheckOutQrPayload string
+	CheckOutImage     string
+}
+
+func (q *Queries) InsertBoyaMaterial(ctx context.Context, arg InsertBoyaMaterialParams) error {
+	_, err := q.db.Exec(ctx, insertBoyaMaterial,
+		arg.ID,
+		arg.SchoolID,
+		arg.BoyaCourseID,
+		arg.AuthorIssuer,
+		arg.AuthorSubject,
+		arg.Title,
+		arg.Description,
+		arg.Tags,
+		arg.Images,
+		arg.MediaRevision,
+		arg.Anonymous,
+		arg.State,
+		arg.Revision,
+		arg.CreatedAt,
+		arg.UpdatedAt,
+		arg.AttendanceTags,
+		arg.CheckInQrPayload,
+		arg.CheckInImage,
+		arg.CheckOutQrPayload,
+		arg.CheckOutImage,
 	)
 	return err
 }
 
+const insertComment = `-- name: InsertComment :exec
+INSERT INTO community_posts.comments (
+    id, school_id, post_id, author_issuer, author_subject, body, anonymous, state, revision, created_at, updated_at
+) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+`
+
+type InsertCommentParams struct {
+	ID            string
+	SchoolID      string
+	PostID        string
+	AuthorIssuer  string
+	AuthorSubject string
+	Body          string
+	Anonymous     bool
+	State         string
+	Revision      int64
+	CreatedAt     pgtype.Timestamptz
+	UpdatedAt     pgtype.Timestamptz
+}
+
+func (q *Queries) InsertComment(ctx context.Context, arg InsertCommentParams) error {
+	_, err := q.db.Exec(ctx, insertComment,
+		arg.ID,
+		arg.SchoolID,
+		arg.PostID,
+		arg.AuthorIssuer,
+		arg.AuthorSubject,
+		arg.Body,
+		arg.Anonymous,
+		arg.State,
+		arg.Revision,
+		arg.CreatedAt,
+		arg.UpdatedAt,
+	)
+	return err
+}
+
+const insertPost = `-- name: InsertPost :exec
+INSERT INTO community_posts.posts (
+    id, school_id, author_issuer, author_subject, zone, channel, title, body, tags,
+    anonymous, state, revision, images, media_revision, linked_target, mutual_aid,
+    boya_course_id, created_at, updated_at
+) VALUES (
+    $1, $2, $3, $4, $5, $6, $7, $8, $9,
+    $10, $11, $12, $13, $14, $15, $16,
+    nullif($17::text, ''), $18, $19
+)
+`
+
+type InsertPostParams struct {
+	ID            string
+	SchoolID      string
+	AuthorIssuer  string
+	AuthorSubject string
+	Zone          string
+	Channel       string
+	Title         string
+	Body          string
+	Tags          []string
+	Anonymous     bool
+	State         string
+	Revision      int64
+	Images        []string
+	MediaRevision int64
+	LinkedTarget  []byte
+	MutualAid     []byte
+	Column17      string
+	CreatedAt     pgtype.Timestamptz
+	UpdatedAt     pgtype.Timestamptz
+}
+
+func (q *Queries) InsertPost(ctx context.Context, arg InsertPostParams) error {
+	_, err := q.db.Exec(ctx, insertPost,
+		arg.ID,
+		arg.SchoolID,
+		arg.AuthorIssuer,
+		arg.AuthorSubject,
+		arg.Zone,
+		arg.Channel,
+		arg.Title,
+		arg.Body,
+		arg.Tags,
+		arg.Anonymous,
+		arg.State,
+		arg.Revision,
+		arg.Images,
+		arg.MediaRevision,
+		arg.LinkedTarget,
+		arg.MutualAid,
+		arg.Column17,
+		arg.CreatedAt,
+		arg.UpdatedAt,
+	)
+	return err
+}
+
+const insertReaction = `-- name: InsertReaction :execrows
+INSERT INTO community_posts.reactions (school_id, post_id, actor_issuer, actor_subject, action)
+VALUES ($1, $2, $3, $4, $5)
+ON CONFLICT DO NOTHING
+`
+
+type InsertReactionParams struct {
+	SchoolID     string
+	PostID       string
+	ActorIssuer  string
+	ActorSubject string
+	Action       string
+}
+
+func (q *Queries) InsertReaction(ctx context.Context, arg InsertReactionParams) (int64, error) {
+	result, err := q.db.Exec(ctx, insertReaction,
+		arg.SchoolID,
+		arg.PostID,
+		arg.ActorIssuer,
+		arg.ActorSubject,
+		arg.Action,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const schoolPostSummary = `-- name: SchoolPostSummary :one
-SELECT count(*)::bigint AS total_posts, coalesce(max(revision), 0)::bigint AS latest_revision
+SELECT count(*)::bigint AS total_posts,
+       coalesce(max(revision), 0)::bigint AS latest_revision,
+       coalesce(bit_xor(hashtextextended(id || ':' || revision::text || ':' || state || ':' || like_count::text || ':' || collect_count::text || ':' || comment_count::text, 0)), 0)::bigint AS digest
 FROM community_posts.posts
-WHERE school_id = $1 AND status = 'published'
+WHERE school_id = $1 AND state = 'published'
 `
 
 type SchoolPostSummaryRow struct {
 	TotalPosts     int64
 	LatestRevision int64
+	Digest         int64
 }
 
 func (q *Queries) SchoolPostSummary(ctx context.Context, schoolID string) (SchoolPostSummaryRow, error) {
 	row := q.db.QueryRow(ctx, schoolPostSummary, schoolID)
 	var i SchoolPostSummaryRow
-	err := row.Scan(&i.TotalPosts, &i.LatestRevision)
+	err := row.Scan(&i.TotalPosts, &i.LatestRevision, &i.Digest)
 	return i, err
+}
+
+const updateBoyaMaterial = `-- name: UpdateBoyaMaterial :execrows
+UPDATE community_posts.boya_materials
+SET state = $3, revision = $4, updated_at = $5, media_revision = $6
+WHERE school_id = $1 AND id = $2 AND revision = $7
+`
+
+type UpdateBoyaMaterialParams struct {
+	SchoolID      string
+	ID            string
+	State         string
+	Revision      int64
+	UpdatedAt     pgtype.Timestamptz
+	MediaRevision int64
+	Revision_2    int64
+}
+
+func (q *Queries) UpdateBoyaMaterial(ctx context.Context, arg UpdateBoyaMaterialParams) (int64, error) {
+	result, err := q.db.Exec(ctx, updateBoyaMaterial,
+		arg.SchoolID,
+		arg.ID,
+		arg.State,
+		arg.Revision,
+		arg.UpdatedAt,
+		arg.MediaRevision,
+		arg.Revision_2,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const updateComment = `-- name: UpdateComment :execrows
+UPDATE community_posts.comments
+SET state = $3, revision = $4, updated_at = $5
+WHERE school_id = $1 AND id = $2 AND revision = $6
+`
+
+type UpdateCommentParams struct {
+	SchoolID   string
+	ID         string
+	State      string
+	Revision   int64
+	UpdatedAt  pgtype.Timestamptz
+	Revision_2 int64
+}
+
+func (q *Queries) UpdateComment(ctx context.Context, arg UpdateCommentParams) (int64, error) {
+	result, err := q.db.Exec(ctx, updateComment,
+		arg.SchoolID,
+		arg.ID,
+		arg.State,
+		arg.Revision,
+		arg.UpdatedAt,
+		arg.Revision_2,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const updatePost = `-- name: UpdatePost :execrows
+UPDATE community_posts.posts
+SET title = $3,
+    body = $4,
+    tags = $5,
+    anonymous = $6,
+    state = $7,
+    revision = $8,
+    images = $9,
+    media_revision = $10,
+    linked_target = $11,
+    mutual_aid = $12,
+    boya_course_id = nullif($13::text, ''),
+    updated_at = $14
+WHERE school_id = $1 AND id = $2 AND revision = $15
+`
+
+type UpdatePostParams struct {
+	SchoolID      string
+	ID            string
+	Title         string
+	Body          string
+	Tags          []string
+	Anonymous     bool
+	State         string
+	Revision      int64
+	Images        []string
+	MediaRevision int64
+	LinkedTarget  []byte
+	MutualAid     []byte
+	Column13      string
+	UpdatedAt     pgtype.Timestamptz
+	Revision_2    int64
+}
+
+func (q *Queries) UpdatePost(ctx context.Context, arg UpdatePostParams) (int64, error) {
+	result, err := q.db.Exec(ctx, updatePost,
+		arg.SchoolID,
+		arg.ID,
+		arg.Title,
+		arg.Body,
+		arg.Tags,
+		arg.Anonymous,
+		arg.State,
+		arg.Revision,
+		arg.Images,
+		arg.MediaRevision,
+		arg.LinkedTarget,
+		arg.MutualAid,
+		arg.Column13,
+		arg.UpdatedAt,
+		arg.Revision_2,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }

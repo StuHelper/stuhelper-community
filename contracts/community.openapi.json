@@ -1,0 +1,2855 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "StuHelper Community",
+    "version": "0.1.0",
+    "description": "校园墙、校园互助、博雅公开课程及分阶段扫码附件。全部接口均要求登录和当前同校校园资格。日期以 RFC 3339 表达。"
+  },
+  "servers": [
+    {
+      "url": "/"
+    }
+  ],
+  "security": [
+    {
+      "bearer": []
+    }
+  ],
+  "paths": {
+    "/api/v1/community/posts": {
+      "get": {
+        "operationId": "listPosts",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/SchoolID"
+          },
+          {
+            "$ref": "#/components/parameters/Cursor"
+          },
+          {
+            "$ref": "#/components/parameters/Limit"
+          },
+          {
+            "name": "zone",
+            "in": "query",
+            "schema": {
+              "$ref": "#/components/schemas/Zone"
+            }
+          },
+          {
+            "name": "channel",
+            "in": "query",
+            "schema": {
+              "$ref": "#/components/schemas/Channel"
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "schema": {
+              "$ref": "#/components/schemas/MutualAidStatus"
+            }
+          },
+          {
+            "name": "tag",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 32
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 120
+            },
+            "description": "在当前可见内容中按标题和正文查询。"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "操作成功。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PostPage"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidInput"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        }
+      },
+      "post": {
+        "operationId": "createPost",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/SchoolID"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreatePost"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "操作成功。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ContentReceipt"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidInput"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        }
+      }
+    },
+    "/api/v1/community/posts/{id}": {
+      "get": {
+        "operationId": "getPost",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/SchoolID"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "操作成功。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Post"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidInput"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        }
+      },
+      "patch": {
+        "operationId": "updatePost",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/SchoolID"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdatePost"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "操作成功。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ContentReceipt"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidInput"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        }
+      },
+      "delete": {
+        "operationId": "deletePost",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/SchoolID"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          },
+          {
+            "$ref": "#/components/parameters/Revision"
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "操作已提交。"
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidInput"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        }
+      },
+      "parameters": [
+        {
+          "name": "id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$"
+          }
+        }
+      ]
+    },
+    "/api/v1/community/posts/{id}/like": {
+      "put": {
+        "operationId": "putPostLike",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/SchoolID"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "操作成功。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReactionReceipt"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidInput"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        }
+      },
+      "delete": {
+        "operationId": "deletePostLike",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/SchoolID"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "操作成功。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReactionReceipt"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidInput"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        }
+      },
+      "parameters": [
+        {
+          "name": "id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$"
+          }
+        }
+      ]
+    },
+    "/api/v1/community/posts/{id}/collect": {
+      "put": {
+        "operationId": "putPostCollect",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/SchoolID"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "操作成功。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReactionReceipt"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidInput"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        }
+      },
+      "delete": {
+        "operationId": "deletePostCollect",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/SchoolID"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "操作成功。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReactionReceipt"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidInput"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        }
+      },
+      "parameters": [
+        {
+          "name": "id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$"
+          }
+        }
+      ]
+    },
+    "/api/v1/community/posts/{id}/comments": {
+      "get": {
+        "operationId": "listComments",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/SchoolID"
+          },
+          {
+            "$ref": "#/components/parameters/Cursor"
+          },
+          {
+            "$ref": "#/components/parameters/Limit"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "操作成功。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommentPage"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidInput"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        }
+      },
+      "post": {
+        "operationId": "createComment",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/SchoolID"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateComment"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "操作成功。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ContentReceipt"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidInput"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        }
+      },
+      "parameters": [
+        {
+          "name": "id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$"
+          }
+        }
+      ]
+    },
+    "/api/v1/community/comments/{id}": {
+      "delete": {
+        "operationId": "deleteComment",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/SchoolID"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          },
+          {
+            "$ref": "#/components/parameters/Revision"
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "操作已提交。"
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidInput"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        }
+      },
+      "parameters": [
+        {
+          "name": "id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$"
+          }
+        }
+      ]
+    },
+    "/api/v1/community/posts/{id}/reports": {
+      "post": {
+        "operationId": "reportPost",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/SchoolID"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReportInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "操作成功。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReportReceipt"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidInput"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        }
+      },
+      "parameters": [
+        {
+          "name": "id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$"
+          }
+        }
+      ]
+    },
+    "/api/v1/community/comments/{id}/reports": {
+      "post": {
+        "operationId": "reportComment",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/SchoolID"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReportInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "操作成功。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReportReceipt"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidInput"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        }
+      },
+      "parameters": [
+        {
+          "name": "id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$"
+          }
+        }
+      ]
+    },
+    "/api/v1/community/boya/qr-decode": {
+      "post": {
+        "operationId": "decodeBoyaQrCode",
+        "summary": "二次识别博雅签到图片中的二维码",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/SchoolID"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "description": "上传单张二进制图片，大小上限为 2 MiB（2097152 字节）。按图片实际格式识别。",
+          "content": {
+            "application/octet-stream": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            },
+            "image/jpeg": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            },
+            "image/png": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            },
+            "image/webp": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            },
+            "image/gif": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "二维码二次识别结果。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BoyaQrDecodeResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidInput"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        }
+      }
+    },
+    "/api/v1/community/boya/courses": {
+      "get": {
+        "operationId": "listBoyaCourses",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/SchoolID"
+          },
+          {
+            "$ref": "#/components/parameters/Cursor"
+          },
+          {
+            "$ref": "#/components/parameters/Limit"
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 120
+            },
+            "description": "不区分大小写匹配课程名、教师、地点、学院、分类、学期和纯文本简介。"
+          },
+          {
+            "name": "category",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 255
+            }
+          },
+          {
+            "name": "campus",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 255
+            }
+          },
+          {
+            "name": "college",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 255
+            }
+          },
+          {
+            "name": "semester",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 255
+            }
+          },
+          {
+            "name": "starts_from",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            }
+          },
+          {
+            "name": "starts_before",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "操作成功。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BoyaCoursePage"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidInput"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        },
+        "description": "按开课时间降序排列，未知开课时间排在最后。同一开课时间按课程 ID 降序排列。"
+      }
+    },
+    "/api/v1/community/boya/courses/{id}": {
+      "get": {
+        "operationId": "getBoyaCourse",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/SchoolID"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "操作成功。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BoyaCourse"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidInput"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        }
+      },
+      "parameters": [
+        {
+          "name": "id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$"
+          }
+        }
+      ]
+    },
+    "/api/v1/community/boya/courses/{id}/materials": {
+      "get": {
+        "operationId": "listBoyaMaterials",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/SchoolID"
+          },
+          {
+            "$ref": "#/components/parameters/Cursor"
+          },
+          {
+            "$ref": "#/components/parameters/Limit"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "操作成功。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BoyaMaterialPage"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidInput"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        }
+      },
+      "post": {
+        "operationId": "createBoyaMaterial",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/SchoolID"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateBoyaMaterial"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "操作成功。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ContentReceipt"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidInput"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        }
+      },
+      "parameters": [
+        {
+          "name": "id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$"
+          }
+        }
+      ]
+    },
+    "/api/v1/community/boya/materials/{id}": {
+      "delete": {
+        "operationId": "deleteBoyaMaterial",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/SchoolID"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          },
+          {
+            "$ref": "#/components/parameters/Revision"
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "操作已提交。"
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidInput"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        }
+      },
+      "parameters": [
+        {
+          "name": "id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$"
+          }
+        }
+      ]
+    },
+    "/api/v1/community/boya/materials/{id}/reports": {
+      "post": {
+        "operationId": "reportBoyaMaterial",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/SchoolID"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReportInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "操作成功。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReportReceipt"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidInput"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        }
+      },
+      "parameters": [
+        {
+          "name": "id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$"
+          }
+        }
+      ]
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "bearer": {
+        "type": "http",
+        "scheme": "bearer"
+      }
+    },
+    "parameters": {
+      "SchoolID": {
+        "name": "school_id",
+        "in": "query",
+        "schema": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$"
+        },
+        "description": "运行时核验当前用户在该学校的校园资格。",
+        "required": true
+      },
+      "IdempotencyKey": {
+        "in": "header",
+        "name": "Idempotency-Key",
+        "required": true,
+        "description": "同一账号和学校下重试同一请求时复用该键。复用键但请求参数不同时返回 409。",
+        "schema": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[!-~]{1,128}$"
+        }
+      },
+      "Cursor": {
+        "name": "cursor",
+        "in": "query",
+        "schema": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 512
+        },
+        "description": "服务端签发的不透明续页游标，限原列表条件使用。"
+      },
+      "Limit": {
+        "name": "limit",
+        "in": "query",
+        "schema": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100,
+          "default": 20
+        },
+        "description": "页大小上限。"
+      },
+      "Revision": {
+        "name": "revision",
+        "in": "query",
+        "schema": {
+          "type": "integer",
+          "format": "int64",
+          "minimum": 1
+        },
+        "description": "当前内容修订号。",
+        "required": true
+      }
+    },
+    "schemas": {
+      "Problem": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "format": "uri-reference"
+          },
+          "title": {
+            "type": "string"
+          },
+          "status": {
+            "type": "integer"
+          },
+          "detail": {
+            "type": "string"
+          },
+          "code": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "title",
+          "status",
+          "code"
+        ]
+      },
+      "Zone": {
+        "type": "string",
+        "enum": [
+          "square",
+          "mutual_aid"
+        ]
+      },
+      "Channel": {
+        "type": "string",
+        "enum": [
+          "course",
+          "resource",
+          "campus",
+          "market",
+          "team",
+          "errand",
+          "agency",
+          "boya"
+        ]
+      },
+      "State": {
+        "type": "string",
+        "enum": [
+          "pending_review",
+          "published",
+          "restricted",
+          "removed",
+          "deleted"
+        ]
+      },
+      "MutualAidStatus": {
+        "type": "string",
+        "enum": [
+          "open",
+          "in_progress",
+          "completed",
+          "closed"
+        ]
+      },
+      "LinkedTargetKind": {
+        "type": "string",
+        "enum": [
+          "course",
+          "teacher",
+          "resource",
+          "boya_course"
+        ]
+      },
+      "LinkedTarget": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "$ref": "#/components/schemas/LinkedTargetKind"
+          },
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$"
+          }
+        },
+        "required": [
+          "kind",
+          "id"
+        ]
+      },
+      "MutualAidInput": {
+        "description": "仅校园互助帖子可设置。博雅频道可填写 boya_course_id。",
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "status": {
+            "$ref": "#/components/schemas/MutualAidStatus"
+          },
+          "campus": {
+            "type": "string",
+            "minLength": 0,
+            "maxLength": 128
+          },
+          "location": {
+            "type": "string",
+            "minLength": 0,
+            "maxLength": 256
+          },
+          "event_time": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "deadline_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "reward_text": {
+            "type": "string",
+            "minLength": 0,
+            "maxLength": 160
+          },
+          "contact_hint": {
+            "type": "string",
+            "minLength": 0,
+            "maxLength": 160,
+            "description": "已发布内容仅向具有当前同校校园资格的查看者返回。"
+          },
+          "boya_course_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$"
+          }
+        },
+        "required": [
+          "status"
+        ]
+      },
+      "MutualAid": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "status": {
+            "$ref": "#/components/schemas/MutualAidStatus"
+          },
+          "campus": {
+            "type": "string",
+            "minLength": 0,
+            "maxLength": 128
+          },
+          "location": {
+            "type": "string",
+            "minLength": 0,
+            "maxLength": 256
+          },
+          "event_time": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "deadline_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "reward_text": {
+            "type": "string",
+            "minLength": 0,
+            "maxLength": 160
+          },
+          "contact_hint": {
+            "type": "string",
+            "minLength": 0,
+            "maxLength": 160,
+            "description": "已发布内容仅向具有当前同校校园资格的查看者返回。"
+          },
+          "boya_course_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$"
+          }
+        },
+        "required": [
+          "status"
+        ]
+      },
+      "Author": {
+        "description": "display_id 为可公开的展示标识。匿名标识只对应当前内容。is_viewer 只向当前作者表明归属。",
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "anonymous": {
+            "type": "boolean"
+          },
+          "display_name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "display_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$"
+          },
+          "is_viewer": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "anonymous",
+          "display_name",
+          "is_viewer"
+        ]
+      },
+      "CreatePost": {
+        "description": "方可使用的分区和频道组合为 square/course|resource|campus|market|team 或 mutual_aid/errand|agency|boya。校园互助必须提供 mutual_aid。",
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "zone": {
+            "$ref": "#/components/schemas/Zone"
+          },
+          "channel": {
+            "$ref": "#/components/schemas/Channel"
+          },
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120
+          },
+          "body": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 8000
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 32
+            },
+            "maxItems": 4,
+            "minItems": 0,
+            "uniqueItems": true
+          },
+          "anonymous": {
+            "type": "boolean",
+            "description": "是否匿名，省略时默认为 false。"
+          },
+          "images": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128,
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$"
+            },
+            "maxItems": 9,
+            "minItems": 0,
+            "uniqueItems": true,
+            "description": "调用媒体上传接口获得的图片版本 ID，必须属于当前用户和学校。"
+          },
+          "linked_target": {
+            "$ref": "#/components/schemas/LinkedTarget"
+          },
+          "mutual_aid": {
+            "$ref": "#/components/schemas/MutualAidInput"
+          }
+        },
+        "required": [
+          "zone",
+          "channel",
+          "title",
+          "body"
+        ]
+      },
+      "UpdatePost": {
+        "description": "未提供的字段保持原值。linked_target 可传 null 以清除关联。分区和频道创建后固定。",
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "revision": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1
+          },
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120
+          },
+          "body": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 8000
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 32
+            },
+            "maxItems": 4,
+            "minItems": 0,
+            "uniqueItems": true
+          },
+          "anonymous": {
+            "type": "boolean"
+          },
+          "images": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128,
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$"
+            },
+            "maxItems": 9,
+            "minItems": 0,
+            "uniqueItems": true,
+            "description": "调用媒体上传接口获得的图片版本 ID，必须属于当前用户和学校。"
+          },
+          "linked_target": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/LinkedTarget"
+              }
+            ],
+            "nullable": true
+          },
+          "mutual_aid": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/MutualAidInput"
+              }
+            ],
+            "description": "提供时整体替换互助字段。"
+          }
+        },
+        "required": [
+          "revision"
+        ]
+      },
+      "Post": {
+        "description": "关联对象不可见时返回基本标识及占位原因，省略内容、附件和交互信息。",
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$"
+          },
+          "school_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$"
+          },
+          "zone": {
+            "$ref": "#/components/schemas/Zone"
+          },
+          "channel": {
+            "$ref": "#/components/schemas/Channel"
+          },
+          "state": {
+            "$ref": "#/components/schemas/State"
+          },
+          "revision": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120
+          },
+          "body": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 8000
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 32
+            },
+            "maxItems": 4,
+            "minItems": 0,
+            "uniqueItems": true
+          },
+          "anonymous": {
+            "type": "boolean"
+          },
+          "author": {
+            "$ref": "#/components/schemas/Author"
+          },
+          "images": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128,
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$"
+            },
+            "maxItems": 9,
+            "minItems": 0,
+            "uniqueItems": true,
+            "description": "已按当前内容权限过滤的媒体引用 ID，用于受权读取图片。"
+          },
+          "linked_target": {
+            "$ref": "#/components/schemas/LinkedTarget"
+          },
+          "mutual_aid": {
+            "$ref": "#/components/schemas/MutualAid"
+          },
+          "unavailable_reason": {
+            "type": "string",
+            "enum": [
+              "linked_target_unavailable"
+            ]
+          },
+          "like_count": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "collect_count": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "comment_count": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "liked": {
+            "type": "boolean"
+          },
+          "collected": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "school_id",
+          "zone",
+          "channel",
+          "state",
+          "revision",
+          "created_at",
+          "updated_at"
+        ]
+      },
+      "PostPage": {
+        "description": "下一页使用 next_cursor；末页省略该字段。",
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Post"
+            }
+          },
+          "next_cursor": {
+            "type": "string",
+            "minLength": 0,
+            "maxLength": 512
+          }
+        },
+        "required": [
+          "items"
+        ]
+      },
+      "CreateComment": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "body": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000
+          },
+          "anonymous": {
+            "type": "boolean",
+            "description": "是否匿名，省略时默认为 false。"
+          }
+        },
+        "required": [
+          "body"
+        ]
+      },
+      "Comment": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$"
+          },
+          "post_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$"
+          },
+          "school_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$"
+          },
+          "body": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000
+          },
+          "anonymous": {
+            "type": "boolean"
+          },
+          "author": {
+            "$ref": "#/components/schemas/Author"
+          },
+          "state": {
+            "$ref": "#/components/schemas/State"
+          },
+          "revision": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "post_id",
+          "school_id",
+          "body",
+          "anonymous",
+          "author",
+          "state",
+          "revision",
+          "created_at"
+        ]
+      },
+      "CommentPage": {
+        "description": "下一页使用 next_cursor；末页省略该字段。",
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Comment"
+            }
+          },
+          "next_cursor": {
+            "type": "string",
+            "minLength": 0,
+            "maxLength": 512
+          }
+        },
+        "required": [
+          "items"
+        ]
+      },
+      "ReportInput": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "category": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          },
+          "reason": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 2000
+          },
+          "evidence": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 2000
+            },
+            "maxItems": 5,
+            "minItems": 0,
+            "uniqueItems": true
+          }
+        },
+        "required": [
+          "reason"
+        ]
+      },
+      "ReportReceipt": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$"
+          },
+          "revision": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1
+          }
+        },
+        "required": [
+          "id",
+          "revision"
+        ]
+      },
+      "ContentReceipt": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$"
+          },
+          "revision": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1
+          },
+          "state": {
+            "$ref": "#/components/schemas/State"
+          }
+        },
+        "required": [
+          "id",
+          "revision",
+          "state"
+        ]
+      },
+      "ReactionReceipt": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "active": {
+            "type": "boolean"
+          },
+          "count": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "active",
+          "count"
+        ]
+      },
+      "BoyaCourseState": {
+        "type": "string",
+        "enum": [
+          "published",
+          "restricted",
+          "removed"
+        ]
+      },
+      "BoyaDefaultSignType": {
+        "type": "string",
+        "enum": ["regular", "self"],
+        "x-enum-varnames": ["BoyaDefaultSignTypeRegular", "BoyaDefaultSignTypeSelf"],
+        "description": "来源课程的默认签到方式。regular 为常规签到，self 为自主签到。"
+      },
+      "BoyaSelectType": {
+        "type": "string",
+        "enum": ["direct", "lottery"],
+        "x-enum-varnames": ["BoyaSelectTypeDirect", "BoyaSelectTypeLottery"],
+        "description": "direct 为直接选课，lottery 为抽签。"
+      },
+      "BoyaCourse": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$"
+          },
+          "school_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$"
+          },
+          "external_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$"
+          },
+          "course_name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500
+          },
+          "category_name": {
+            "type": "string",
+            "minLength": 0,
+            "maxLength": 255
+          },
+          "category_full_name": {
+            "type": "string",
+            "minLength": 0,
+            "maxLength": 255,
+            "description": "课程所属培养方案的完整分类名称。"
+          },
+          "campus_name": {
+            "type": "string",
+            "minLength": 0,
+            "maxLength": 255
+          },
+          "college_name": {
+            "type": "string",
+            "minLength": 0,
+            "maxLength": 255
+          },
+          "teacher_name": {
+            "type": "string",
+            "minLength": 0,
+            "maxLength": 255
+          },
+          "contact_name": {
+            "type": "string",
+            "minLength": 0,
+            "maxLength": 128,
+            "description": "公开课程组织负责人。仅向同校已认证用户返回。"
+          },
+          "contact_phone": {
+            "type": "string",
+            "minLength": 0,
+            "maxLength": 64,
+            "description": "公开课程组织负责人的联系电话。仅向同校已认证用户返回。"
+          },
+          "location": {
+            "type": "string",
+            "minLength": 0,
+            "maxLength": 255
+          },
+          "start_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "end_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "select_start_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "select_end_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "cancel_end_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "max_count": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "description": {
+            "type": "string",
+            "minLength": 0,
+            "maxLength": 16000,
+            "description": "经净化和归并空白的纯文本课程简介。"
+          },
+          "description_html": {
+            "type": "string",
+            "minLength": 0,
+            "maxLength": 32000,
+            "description": "保留允许的语义标签和图片的课程简介。"
+          },
+          "description_images": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 2048
+            },
+            "maxItems": 20,
+            "uniqueItems": true,
+            "description": "按出现顺序提取的去重图片 URL。"
+          },
+          "default_sign_type": {
+            "$ref": "#/components/schemas/BoyaDefaultSignType"
+          },
+          "select_type": {
+            "$ref": "#/components/schemas/BoyaSelectType"
+          },
+          "audience_group": {
+            "type": "string",
+            "minLength": 0,
+            "maxLength": 255
+          },
+          "audience_term": {
+            "type": "string",
+            "minLength": 0,
+            "maxLength": 255
+          },
+          "audience_college": {
+            "type": "string",
+            "minLength": 0,
+            "maxLength": 500
+          },
+          "has_homework": {
+            "type": "boolean"
+          },
+          "homework_requirement": {
+            "type": "string",
+            "minLength": 0,
+            "maxLength": 4000,
+            "description": "净化后的纯文本作业要求。"
+          },
+          "homework_start_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "homework_end_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "semester_name": {
+            "type": "string",
+            "minLength": 0,
+            "maxLength": 255
+          },
+          "state": {
+            "$ref": "#/components/schemas/BoyaCourseState"
+          },
+          "material_image_count": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "post_count": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "synced_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "attendance_tags": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BoyaAttendanceTag"
+            },
+            "maxItems": 6,
+            "description": "按已发布上报的首次出现顺序聚合，扫码按定位要求分别归组。"
+          },
+          "report_count": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "该课程当前已发布的资料与考勤上报条数。"
+          }
+        },
+        "required": [
+          "id",
+          "school_id",
+          "external_id",
+          "course_name",
+          "category_name",
+          "campus_name",
+          "college_name",
+          "teacher_name",
+          "location",
+          "max_count",
+          "description",
+          "semester_name",
+          "state",
+          "material_image_count",
+          "post_count",
+          "synced_at",
+          "attendance_tags",
+          "report_count"
+        ]
+      },
+      "BoyaCoursePage": {
+        "description": "下一页使用 next_cursor；末页省略该字段。",
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BoyaCourse"
+            }
+          },
+          "next_cursor": {
+            "type": "string",
+            "minLength": 0,
+            "maxLength": 512
+          }
+        },
+        "required": [
+          "items"
+        ]
+      },
+      "BoyaQrDecodeResult": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["matched"],
+        "properties": {
+          "matched": {
+            "type": "boolean",
+            "description": "是否识别到可用的二维码内容。"
+          },
+          "qr_payload": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 2048,
+            "description": "清洗后的二维码内容，仅在 matched 为 true 时返回，最多 2048 个 UTF-8 字节。"
+          }
+        }
+      },
+      "BoyaQrAttachment": {
+        "type": "object",
+        "additionalProperties": false,
+        "description": "单个扫码阶段的附件。识别出标准二维码时提供解析内容。其余情况可提供一张图片。",
+        "properties": {
+          "qr_payload": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 2048,
+            "description": "解析后的二维码内容。去除首尾空白后须为 1 到 2048 个有效 UTF-8 字节，禁止 ASCII 控制字符和 javascript、data、vbscript 协议。",
+            "not": {
+              "anyOf": [
+                {
+                  "pattern": "[\\x00-\\x1f\\x7f]"
+                },
+                {
+                  "pattern": "^[ \u0085\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]*$"
+                },
+                {
+                  "pattern": "^[ \u0085\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]*([jJ][aA][vV][aA][sS][cC][rR][iI][pP][tT]|[dD][aA][tT][aA]|[vV][bB][sS][cC][rR][iI][pP][tT]):"
+                }
+              ]
+            }
+          },
+          "image": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$",
+            "description": "写入时提供当前用户在当前学校上传的媒体版本 ID。读取时返回获授权的媒体引用 ID。"
+          }
+        },
+        "not": {
+          "anyOf": [
+            {
+              "required": [
+                "qr_payload",
+                "image"
+              ]
+            },
+            {
+              "not": {
+                "anyOf": [
+                  {
+                    "required": [
+                      "qr_payload"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "image"
+                    ]
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      },
+      "CreateBoyaMaterial": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "title": {
+            "type": "string",
+            "minLength": 0,
+            "maxLength": 120,
+            "description": "省略时默认为空字符串。"
+          },
+          "description": {
+            "type": "string",
+            "minLength": 0,
+            "maxLength": 8000
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 32
+            },
+            "maxItems": 4,
+            "minItems": 0,
+            "uniqueItems": true
+          },
+          "check_in_attachment": {
+            "$ref": "#/components/schemas/BoyaQrAttachment"
+          },
+          "check_out_attachment": {
+            "$ref": "#/components/schemas/BoyaQrAttachment"
+          },
+          "anonymous": {
+            "type": "boolean",
+            "description": "是否匿名，省略时默认为 false。"
+          },
+          "attendance_tags": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BoyaAttendanceTag"
+            },
+            "minItems": 1,
+            "maxItems": 4,
+            "description": "每条记录中按考勤方式逐项独立配置阶段；同条记录内 method 不可重复，has_location 仅 method=qr 时允许填写。"
+          }
+        },
+        "required": [
+          "attendance_tags"
+        ],
+        "not": {
+          "anyOf": [
+            {
+              "type": "object",
+              "required": [
+                "check_in_attachment"
+              ],
+              "properties": {
+                "attendance_tags": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "not": {
+                      "type": "object",
+                      "required": [
+                        "method",
+                        "stages"
+                      ],
+                      "properties": {
+                        "method": {
+                          "type": "string",
+                          "enum": [
+                            "qr"
+                          ]
+                        },
+                        "stages": {
+                          "type": "array",
+                          "not": {
+                            "type": "array",
+                            "items": {
+                              "type": "string",
+                              "enum": [
+                                "check_out"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "type": "object",
+              "required": [
+                "check_out_attachment"
+              ],
+              "properties": {
+                "attendance_tags": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "not": {
+                      "type": "object",
+                      "required": [
+                        "method",
+                        "stages"
+                      ],
+                      "properties": {
+                        "method": {
+                          "type": "string",
+                          "enum": [
+                            "qr"
+                          ]
+                        },
+                        "stages": {
+                          "type": "array",
+                          "not": {
+                            "type": "array",
+                            "items": {
+                              "type": "string",
+                              "enum": [
+                                "check_in"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          ]
+        },
+        "description": "扫码考勤可在其自身选中的签到或签退阶段分别附上二维码内容或一张图片。两个阶段同时传图时必须使用不同的媒体 ID。"
+      },
+      "BoyaMaterial": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$"
+          },
+          "school_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$"
+          },
+          "boya_course_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$"
+          },
+          "title": {
+            "type": "string",
+            "minLength": 0,
+            "maxLength": 120,
+            "description": "省略时默认为空字符串。"
+          },
+          "description": {
+            "type": "string",
+            "minLength": 0,
+            "maxLength": 8000
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 32
+            },
+            "maxItems": 4,
+            "minItems": 0,
+            "uniqueItems": true
+          },
+          "check_in_attachment": {
+            "$ref": "#/components/schemas/BoyaQrAttachment"
+          },
+          "check_out_attachment": {
+            "$ref": "#/components/schemas/BoyaQrAttachment"
+          },
+          "anonymous": {
+            "type": "boolean"
+          },
+          "author": {
+            "$ref": "#/components/schemas/Author"
+          },
+          "state": {
+            "$ref": "#/components/schemas/State"
+          },
+          "revision": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "attendance_tags": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BoyaAttendanceTag"
+            },
+            "minItems": 1,
+            "maxItems": 4,
+            "description": "每条记录中按考勤方式逐项独立配置阶段；同条记录内 method 不可重复，has_location 仅 method=qr 时允许填写。"
+          }
+        },
+        "required": [
+          "id",
+          "school_id",
+          "boya_course_id",
+          "author",
+          "state",
+          "revision",
+          "created_at",
+          "attendance_tags"
+        ],
+        "not": {
+          "anyOf": [
+            {
+              "type": "object",
+              "required": [
+                "check_in_attachment"
+              ],
+              "properties": {
+                "attendance_tags": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "not": {
+                      "type": "object",
+                      "required": [
+                        "method",
+                        "stages"
+                      ],
+                      "properties": {
+                        "method": {
+                          "type": "string",
+                          "enum": [
+                            "qr"
+                          ]
+                        },
+                        "stages": {
+                          "type": "array",
+                          "not": {
+                            "type": "array",
+                            "items": {
+                              "type": "string",
+                              "enum": [
+                                "check_out"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "type": "object",
+              "required": [
+                "check_out_attachment"
+              ],
+              "properties": {
+                "attendance_tags": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "not": {
+                      "type": "object",
+                      "required": [
+                        "method",
+                        "stages"
+                      ],
+                      "properties": {
+                        "method": {
+                          "type": "string",
+                          "enum": [
+                            "qr"
+                          ]
+                        },
+                        "stages": {
+                          "type": "array",
+                          "not": {
+                            "type": "array",
+                            "items": {
+                              "type": "string",
+                              "enum": [
+                                "check_in"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          ]
+        },
+        "description": "扫码考勤可在其自身选中的签到或签退阶段分别附上二维码内容或一张图片。两个阶段同时传图时必须使用不同的媒体 ID。"
+      },
+      "BoyaMaterialPage": {
+        "description": "下一页使用 next_cursor；末页省略该字段。",
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BoyaMaterial"
+            }
+          },
+          "next_cursor": {
+            "type": "string",
+            "minLength": 0,
+            "maxLength": 512
+          }
+        },
+        "required": [
+          "items"
+        ]
+      },
+      "BoyaAttendanceMethod": {
+        "type": "string",
+        "enum": [
+          "self",
+          "qr",
+          "signature",
+          "roll_call"
+        ],
+        "description": "考勤方式。self 为自主，qr 为扫码，signature 为签名，roll_call 为点名。"
+      },
+      "BoyaAttendanceStage": {
+        "type": "string",
+        "enum": [
+          "check_in",
+          "check_out"
+        ],
+        "description": "考勤阶段。check_in 为签到，check_out 为签退。"
+      },
+      "BoyaAttendanceTag": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "method",
+          "stages"
+        ],
+        "properties": {
+          "method": {
+            "$ref": "#/components/schemas/BoyaAttendanceMethod"
+          },
+          "stages": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BoyaAttendanceStage"
+            },
+            "minItems": 1,
+            "maxItems": 2,
+            "uniqueItems": true,
+            "description": "本考勤方式至少选 1 个阶段（签到或签退）。返回的阶段固定先签到再签退。",
+            "x-go-type-skip-optional-pointer": true
+          },
+          "has_location": {
+            "type": "boolean",
+            "description": "仅扫码方式可出现。省略表示定位要求尚未知。"
+          }
+        },
+        "not": {
+          "type": "object",
+          "required": [
+            "method",
+            "has_location"
+          ],
+          "properties": {
+            "method": {
+              "type": "string",
+              "enum": [
+                "self",
+                "signature",
+                "roll_call"
+              ]
+            }
+          }
+        }
+      }
+    },
+    "responses": {
+      "InvalidInput": {
+        "description": "请求参数无效、缺少幂等键或命中内容规则。",
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/Problem"
+            }
+          }
+        }
+      },
+      "Unauthenticated": {
+        "description": "需要登录。",
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/Problem"
+            }
+          }
+        }
+      },
+      "Forbidden": {
+        "description": "缺少当前学校的校园资格或操作权限。",
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/Problem"
+            }
+          }
+        }
+      },
+      "NotFound": {
+        "description": "当前学校中未找到可见目标。",
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/Problem"
+            }
+          }
+        }
+      },
+      "Conflict": {
+        "description": "修订号、内容状态或幂等请求冲突。",
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/Problem"
+            }
+          }
+        }
+      },
+      "RateLimited": {
+        "description": "达到请求频率或并发限制。",
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/Problem"
+            }
+          }
+        }
+      },
+      "Unavailable": {
+        "description": "身份、校园资格、依赖服务或数据库不可用。",
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/Problem"
+            }
+          }
+        }
+      }
+    }
+  }
+}
