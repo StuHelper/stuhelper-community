@@ -39,6 +39,21 @@ SELECT (
     OR has_table_privilege(current_user, 'community_posts.audit_logs', 'TRUNCATE')
     OR has_table_privilege(current_user, 'community_posts.outbox_events', 'DELETE')
     OR has_table_privilege(current_user, 'community_posts.outbox_events', 'TRUNCATE')
+    OR (
+        to_regnamespace('community_chat') IS NOT NULL
+        AND (
+            has_schema_privilege(current_user, 'community_chat', 'CREATE')
+            OR (to_regclass('community_chat.audit') IS NOT NULL AND (
+                has_table_privilege(current_user, 'community_chat.audit', 'UPDATE')
+                OR has_table_privilege(current_user, 'community_chat.audit', 'DELETE')
+                OR has_table_privilege(current_user, 'community_chat.audit', 'TRUNCATE')
+            ))
+            OR (to_regclass('community_chat.outbox_events') IS NOT NULL AND (
+                has_table_privilege(current_user, 'community_chat.outbox_events', 'DELETE')
+                OR has_table_privilege(current_user, 'community_chat.outbox_events', 'TRUNCATE')
+            ))
+        )
+    )
     OR EXISTS (
         SELECT 1 FROM pg_catalog.pg_namespace
         WHERE nspname NOT IN ('community_posts', 'community_chat', 'public', 'information_schema')
@@ -127,6 +142,30 @@ SELECT pg_advisory_xact_lock(hashtextextended($1::text, 0))
 func (q *Queries) LockReceipt(ctx context.Context, dollar_1 string) error {
 	_, err := q.db.Exec(ctx, lockReceipt, dollar_1)
 	return err
+}
+
+const pruneExpiredReceipts = `-- name: PruneExpiredReceipts :execrows
+DELETE FROM community_posts.idempotency_receipts AS target
+WHERE target.ctid IN (
+    SELECT ir.ctid
+    FROM community_posts.idempotency_receipts AS ir
+    WHERE ir.created_at < $1
+    ORDER BY ir.created_at ASC
+    LIMIT $2
+)
+`
+
+type PruneExpiredReceiptsParams struct {
+	CreatedAt pgtype.Timestamptz
+	Limit     int32
+}
+
+func (q *Queries) PruneExpiredReceipts(ctx context.Context, arg PruneExpiredReceiptsParams) (int64, error) {
+	result, err := q.db.Exec(ctx, pruneExpiredReceipts, arg.CreatedAt, arg.Limit)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const saveReceipt = `-- name: SaveReceipt :exec

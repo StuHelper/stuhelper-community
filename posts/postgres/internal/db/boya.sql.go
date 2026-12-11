@@ -44,13 +44,13 @@ WITH c AS (
            coalesce(sum(bc.revision), 0)::bigint AS revision_sum,
            coalesce(bit_xor(hashtextextended(bc.id || ':' || bc.revision::text || ':' || bc.state || ':' || bc.post_count::text || ':' || bc.material_image_count::text, 0)), 0)::bigint AS digest
     FROM community_posts.boya_courses AS bc
-    WHERE bc.school_id = $1
+    WHERE bc.school_id = $1 AND bc.state = 'published'
 ), m AS (
     SELECT count(*)::bigint AS total_materials,
            coalesce(sum(bm.revision), 0)::bigint AS materials_revision_sum,
            coalesce(bit_xor(hashtextextended(bm.id || ':' || bm.revision::text || ':' || bm.state, 0)), 0)::bigint AS materials_digest
     FROM community_posts.boya_materials AS bm
-    WHERE bm.school_id = $1
+    WHERE bm.school_id = $1 AND bm.state = 'published'
 )
 SELECT c.total_courses, c.revision_sum, c.digest,
        m.total_materials, m.materials_revision_sum, m.materials_digest
@@ -78,6 +78,32 @@ func (q *Queries) BoyaCoursesSchoolRevision(ctx context.Context, schoolID string
 		&i.MaterialsDigest,
 	)
 	return i, err
+}
+
+const countActiveBoyaMaterialsByOwner = `-- name: CountActiveBoyaMaterialsByOwner :one
+SELECT count(*)::bigint
+FROM community_posts.boya_materials
+WHERE school_id = $1 AND boya_course_id = $2 AND author_issuer = $3 AND author_subject = $4
+  AND state IN ('published', 'pending_review')
+`
+
+type CountActiveBoyaMaterialsByOwnerParams struct {
+	SchoolID      string
+	BoyaCourseID  string
+	AuthorIssuer  string
+	AuthorSubject string
+}
+
+func (q *Queries) CountActiveBoyaMaterialsByOwner(ctx context.Context, arg CountActiveBoyaMaterialsByOwnerParams) (int64, error) {
+	row := q.db.QueryRow(ctx, countActiveBoyaMaterialsByOwner,
+		arg.SchoolID,
+		arg.BoyaCourseID,
+		arg.AuthorIssuer,
+		arg.AuthorSubject,
+	)
+	var column_1 int64
+	err := row.Scan(&column_1)
+	return column_1, err
 }
 
 const getBoyaCourse = `-- name: GetBoyaCourse :one
@@ -390,6 +416,52 @@ func (q *Queries) GetPublicBoyaCourse(ctx context.Context, arg GetPublicBoyaCour
 		&i.ContactName,
 		&i.ContactPhone,
 		&i.AttendanceReports,
+	)
+	return i, err
+}
+
+const getPublishedBoyaCourseRevision = `-- name: GetPublishedBoyaCourseRevision :one
+SELECT bc.revision,
+       bc.post_count,
+       bc.material_image_count,
+       coalesce(m.total_materials, 0)::bigint AS total_materials,
+       coalesce(m.materials_revision_sum, 0)::bigint AS materials_revision_sum,
+       coalesce(m.materials_digest, 0)::bigint AS materials_digest
+FROM community_posts.boya_courses AS bc
+LEFT JOIN LATERAL (
+    SELECT count(*)::bigint AS total_materials,
+           coalesce(sum(bm.revision), 0)::bigint AS materials_revision_sum,
+           coalesce(bit_xor(hashtextextended(bm.id || ':' || bm.revision::text || ':' || bm.state, 0)), 0)::bigint AS materials_digest
+    FROM community_posts.boya_materials AS bm
+    WHERE bm.school_id = bc.school_id AND bm.boya_course_id = bc.id AND bm.state = 'published'
+) AS m ON true
+WHERE bc.school_id = $1 AND bc.id = $2 AND bc.state = 'published'
+`
+
+type GetPublishedBoyaCourseRevisionParams struct {
+	SchoolID string
+	ID       string
+}
+
+type GetPublishedBoyaCourseRevisionRow struct {
+	Revision             int64
+	PostCount            int32
+	MaterialImageCount   int32
+	TotalMaterials       int64
+	MaterialsRevisionSum int64
+	MaterialsDigest      int64
+}
+
+func (q *Queries) GetPublishedBoyaCourseRevision(ctx context.Context, arg GetPublishedBoyaCourseRevisionParams) (GetPublishedBoyaCourseRevisionRow, error) {
+	row := q.db.QueryRow(ctx, getPublishedBoyaCourseRevision, arg.SchoolID, arg.ID)
+	var i GetPublishedBoyaCourseRevisionRow
+	err := row.Scan(
+		&i.Revision,
+		&i.PostCount,
+		&i.MaterialImageCount,
+		&i.TotalMaterials,
+		&i.MaterialsRevisionSum,
+		&i.MaterialsDigest,
 	)
 	return i, err
 }

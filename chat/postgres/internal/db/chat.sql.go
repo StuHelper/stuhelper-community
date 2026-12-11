@@ -27,6 +27,30 @@ func (q *Queries) CallPruneDeliveredOutbox(ctx context.Context, arg CallPruneDel
 	return column_1, err
 }
 
+const checkChatRuntimeUnsafe = `-- name: CheckChatRuntimeUnsafe :one
+SELECT (
+    rolsuper OR rolcreaterole OR rolcreatedb OR rolbypassrls
+    OR has_schema_privilege(current_user, 'community_chat', 'CREATE')
+    OR has_database_privilege(current_user, current_database(), 'CREATE')
+    OR pg_has_role(current_user, 'pg_read_all_data', 'MEMBER')
+    OR pg_has_role(current_user, 'pg_write_all_data', 'MEMBER')
+    OR has_table_privilege(current_user, 'community_chat.audit', 'UPDATE')
+    OR has_table_privilege(current_user, 'community_chat.audit', 'DELETE')
+    OR has_table_privilege(current_user, 'community_chat.audit', 'TRUNCATE')
+    OR has_table_privilege(current_user, 'community_chat.outbox_events', 'DELETE')
+    OR has_table_privilege(current_user, 'community_chat.outbox_events', 'TRUNCATE')
+)::boolean AS unsafe
+FROM pg_catalog.pg_roles
+WHERE rolname = current_user
+`
+
+func (q *Queries) CheckChatRuntimeUnsafe(ctx context.Context) (bool, error) {
+	row := q.db.QueryRow(ctx, checkChatRuntimeUnsafe)
+	var unsafe bool
+	err := row.Scan(&unsafe)
+	return unsafe, err
+}
+
 const createRoom = `-- name: CreateRoom :one
 INSERT INTO community_chat.rooms (school_id, slug, title)
 VALUES ($1, $2, $3)
@@ -129,7 +153,9 @@ func (q *Queries) InsertAudit(ctx context.Context, arg InsertAuditParams) error 
 }
 
 const schoolRoomSummary = `-- name: SchoolRoomSummary :one
-SELECT count(*)::bigint AS total_rooms, coalesce(max(revision), 0)::bigint AS latest_revision
+SELECT count(*)::bigint AS total_rooms,
+       coalesce(max(revision), 0)::bigint AS latest_revision,
+       coalesce(bit_xor(hashtextextended(id::text || ':' || revision::text || ':' || status, 0)), 0)::bigint AS digest
 FROM community_chat.rooms
 WHERE school_id = $1 AND status = 'active'
 `
@@ -137,11 +163,12 @@ WHERE school_id = $1 AND status = 'active'
 type SchoolRoomSummaryRow struct {
 	TotalRooms     int64
 	LatestRevision int64
+	Digest         int64
 }
 
 func (q *Queries) SchoolRoomSummary(ctx context.Context, schoolID string) (SchoolRoomSummaryRow, error) {
 	row := q.db.QueryRow(ctx, schoolRoomSummary, schoolID)
 	var i SchoolRoomSummaryRow
-	err := row.Scan(&i.TotalRooms, &i.LatestRevision)
+	err := row.Scan(&i.TotalRooms, &i.LatestRevision, &i.Digest)
 	return i, err
 }

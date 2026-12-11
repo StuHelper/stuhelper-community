@@ -233,6 +233,15 @@ func (h *apiHandler) ReportBoyaMaterial(w http.ResponseWriter, r *http.Request, 
 }
 
 func (h *apiHandler) DecodeBoyaQrCode(w http.ResponseWriter, r *http.Request, p sdk.DecodeBoyaQrCodeParams) {
+	act := actor(r)
+	if err := h.service.AuthorizeWrite(r.Context(), act, p.SchoolId); err != nil {
+		writeCommunityProblem(w, r, err)
+		return
+	}
+	if err := h.service.AllowActor(act, "qr_decode"); err != nil {
+		writeCommunityProblem(w, r, err)
+		return
+	}
 	kind, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
 	if err != nil {
 		writeCommunityProblem(w, r, community.ErrInput)
@@ -254,13 +263,17 @@ func (h *apiHandler) DecodeBoyaQrCode(w http.ResponseWriter, r *http.Request, p 
 		writeCommunityProblem(w, r, community.ErrInput)
 		return
 	}
-	out, err := h.service.DecodeBoyaQRCode(r.Context(), actor(r), p.SchoolId, image, kind)
+	out, err := h.service.DecodeBoyaQRCode(r.Context(), act, p.SchoolId, image, kind)
 	sendJSON(w, r, http.StatusOK, out, err)
 }
 
 func (h *apiHandler) ListBoyaCourses(w http.ResponseWriter, r *http.Request, p sdk.ListBoyaCoursesParams) {
 	act := actor(r)
 	if err := h.service.AuthorizeRead(r.Context(), act, p.SchoolId); err != nil {
+		writeCommunityProblem(w, r, err)
+		return
+	}
+	if err := h.service.ValidateBoyaCoursesParams(r.Context(), p); err != nil {
 		writeCommunityProblem(w, r, err)
 		return
 	}
@@ -283,7 +296,7 @@ func (h *apiHandler) GetBoyaCourse(w http.ResponseWriter, r *http.Request, id st
 		writeCommunityProblem(w, r, err)
 		return
 	}
-	rev, err := h.service.BoyaCoursesRevision(r.Context(), p.SchoolId)
+	rev, err := h.service.PublishedBoyaCourseRevision(r.Context(), p.SchoolId, id)
 	if err != nil {
 		writeCommunityProblem(w, r, err)
 		return
@@ -414,4 +427,15 @@ func decodeBoyaAttachment(raw json.RawMessage) (*sdk.BoyaQrAttachment, bool) {
 
 func (h *apiHandler) DeleteBoyaMaterial(w http.ResponseWriter, r *http.Request, id string, p sdk.DeleteBoyaMaterialParams) {
 	sendJSON(w, r, http.StatusNoContent, struct{}{}, h.service.DeleteBoyaMaterial(r.Context(), actor(r), p.SchoolId, id, p.IdempotencyKey, p.Revision))
+}
+
+func (h *apiHandler) GetAdminEntry(w http.ResponseWriter, r *http.Request, id string) {
+	out, err := h.service.GetAdminEntry(r.Context(), actor(r), id)
+	sendJSON(w, r, http.StatusOK, out, err)
+}
+
+func (h *apiHandler) GetCommunityMedia(w http.ResponseWriter, r *http.Request, refId string) {
+	if err := h.service.ServeCommunityMedia(w, r, actor(r), refId); err != nil {
+		writeCommunityProblem(w, r, err)
+	}
 }

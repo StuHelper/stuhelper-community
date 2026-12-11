@@ -21,6 +21,27 @@ import (
 	"github.com/oapi-codegen/runtime"
 )
 
+// Defines values for AdminEntryKind.
+const (
+	AdminEntryKindBoyaMaterial     AdminEntryKind = "boya_material"
+	AdminEntryKindCommunityComment AdminEntryKind = "community_comment"
+	AdminEntryKindCommunityPost    AdminEntryKind = "community_post"
+)
+
+// Valid indicates whether the value is a known member of the AdminEntryKind enum.
+func (e AdminEntryKind) Valid() bool {
+	switch e {
+	case AdminEntryKindBoyaMaterial:
+		return true
+	case AdminEntryKindCommunityComment:
+		return true
+	case AdminEntryKindCommunityPost:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for BoyaAttendanceMethod.
 const (
 	Qr        BoyaAttendanceMethod = "qr"
@@ -264,6 +285,40 @@ func (e Zone) Valid() bool {
 	}
 }
 
+// AdminEntry 管理后台审核目标检视视图，匿名内容仍保持匿名隔离。
+type AdminEntry struct {
+	Anonymous      bool                 `json:"anonymous"`
+	AttendanceTags *[]BoyaAttendanceTag `json:"attendance_tags,omitempty"`
+
+	// Author display_id 为可公开的展示标识。匿名标识只对应当前内容。is_viewer 只向当前作者表明归属。
+	Author  Author   `json:"author"`
+	Body    *string  `json:"body,omitempty"`
+	Channel *Channel `json:"channel,omitempty"`
+
+	// CheckInAttachment 单个扫码阶段的附件。识别出标准二维码时提供解析内容。其余情况可提供一张图片。
+	CheckInAttachment *BoyaQrAttachment `json:"check_in_attachment,omitempty"`
+
+	// CheckOutAttachment 单个扫码阶段的附件。识别出标准二维码时提供解析内容。其余情况可提供一张图片。
+	CheckOutAttachment *BoyaQrAttachment `json:"check_out_attachment,omitempty"`
+	CreatedAt          time.Time         `json:"created_at"`
+	Id                 string            `json:"id"`
+	Images             *[]string         `json:"images,omitempty"`
+	Kind               AdminEntryKind    `json:"kind"`
+	LinkedTarget       *LinkedTarget     `json:"linked_target,omitempty"`
+	MutualAid          *MutualAid        `json:"mutual_aid,omitempty"`
+	ParentId           *string           `json:"parent_id,omitempty"`
+	Revision           int64             `json:"revision"`
+	SchoolId           string            `json:"school_id"`
+	State              State             `json:"state"`
+	Tags               *[]string         `json:"tags,omitempty"`
+	Title              *string           `json:"title,omitempty"`
+	UpdatedAt          time.Time         `json:"updated_at"`
+	Zone               *Zone             `json:"zone,omitempty"`
+}
+
+// AdminEntryKind defines model for AdminEntry.Kind.
+type AdminEntryKind string
+
 // Author display_id 为可公开的展示标识。匿名标识只对应当前内容。is_viewer 只向当前作者表明归属。
 type Author struct {
 	Anonymous   bool    `json:"anonymous"`
@@ -431,10 +486,13 @@ type Comment struct {
 	Body      string    `json:"body"`
 	CreatedAt time.Time `json:"created_at"`
 	Id        string    `json:"id"`
-	PostId    string    `json:"post_id"`
-	Revision  int64     `json:"revision"`
-	SchoolId  string    `json:"school_id"`
-	State     State     `json:"state"`
+
+	// IsPostAuthor 仅当评论作者与主帖作者为同一账号且两者匿名状态一致时为 true，避免跨实名/匿名泄露身份。
+	IsPostAuthor *bool  `json:"is_post_author,omitempty"`
+	PostId       string `json:"post_id"`
+	Revision     int64  `json:"revision"`
+	SchoolId     string `json:"school_id"`
+	State        State  `json:"state"`
 }
 
 // CommentPage 下一页使用 next_cursor；末页省略该字段。
@@ -972,6 +1030,11 @@ func WithRequestEditorFn(fn RequestEditorFn) ClientOption {
 // The interface specification for the client above.
 type ClientInterface interface {
 
+	// GetAdminEntry 管理端检视社区待审、隐藏或被举报对象详情
+	//
+	// Corresponds with GET /api/v1/community/admin/entries/{id} (the `GetAdminEntry` operationId).
+	GetAdminEntry(ctx context.Context, id string, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// ListBoyaCourses performs a GET /api/v1/community/boya/courses (the `ListBoyaCourses` operationId) request.
 	//
 	// 按开课时间降序排列，未知开课时间排在最后。同一开课时间按课程 ID 降序排列。.
@@ -1019,6 +1082,11 @@ type ClientInterface interface {
 	// ReportComment performs a POST /api/v1/community/comments/{id}/reports (the `ReportComment` operationId) request.
 	// Takes a body of the `application/json` content type.
 	ReportComment(ctx context.Context, id string, params *ReportCommentParams, body ReportCommentJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// GetCommunityMedia 读取受社区可见性保护的帖子或博雅配图
+	//
+	// Corresponds with GET /api/v1/community/media/{ref_id} (the `GetCommunityMedia` operationId).
+	GetCommunityMedia(ctx context.Context, refId string, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// ListPosts performs a GET /api/v1/community/posts (the `ListPosts` operationId) request.
 	ListPosts(ctx context.Context, params *ListPostsParams, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -1075,6 +1143,21 @@ type ClientInterface interface {
 	// ReportPost performs a POST /api/v1/community/posts/{id}/reports (the `ReportPost` operationId) request.
 	// Takes a body of the `application/json` content type.
 	ReportPost(ctx context.Context, id string, params *ReportPostParams, body ReportPostJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+}
+
+// GetAdminEntry 管理端检视社区待审、隐藏或被举报对象详情
+//
+// Corresponds with GET /api/v1/community/admin/entries/{id} (the `GetAdminEntry` operationId).
+func (c *Client) GetAdminEntry(ctx context.Context, id string, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetAdminEntryRequest(c.Server, id)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
 }
 
 // ListBoyaCourses performs a GET /api/v1/community/boya/courses (the `ListBoyaCourses` operationId) request.
@@ -1235,6 +1318,21 @@ func (c *Client) ReportCommentWithBody(ctx context.Context, id string, params *R
 // Takes a body of the `application/json` content type.
 func (c *Client) ReportComment(ctx context.Context, id string, params *ReportCommentParams, body ReportCommentJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewReportCommentRequest(c.Server, id, params, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// GetCommunityMedia 读取受社区可见性保护的帖子或博雅配图
+//
+// Corresponds with GET /api/v1/community/media/{ref_id} (the `GetCommunityMedia` operationId).
+func (c *Client) GetCommunityMedia(ctx context.Context, refId string, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetCommunityMediaRequest(c.Server, refId)
 	if err != nil {
 		return nil, err
 	}
@@ -1459,6 +1557,40 @@ func (c *Client) ReportPost(ctx context.Context, id string, params *ReportPostPa
 		return nil, err
 	}
 	return c.Client.Do(req)
+}
+
+// NewGetAdminEntryRequest constructs an http.Request for the GetAdminEntry method
+func NewGetAdminEntryRequest(server string, id string) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "id", id, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/v1/community/admin/entries/%s", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
 }
 
 // NewListBoyaCoursesRequest constructs an http.Request for the ListBoyaCourses method
@@ -2209,6 +2341,40 @@ func NewReportCommentRequestWithBody(server string, id string, params *ReportCom
 
 		req.Header.Set("Idempotency-Key", headerParam0)
 
+	}
+
+	return req, nil
+}
+
+// NewGetCommunityMediaRequest constructs an http.Request for the GetCommunityMedia method
+func NewGetCommunityMediaRequest(server string, refId string) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "ref_id", refId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/v1/community/media/%s", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
 	}
 
 	return req, nil
@@ -3213,6 +3379,13 @@ func WithBaseURL(baseURL string) ClientOption {
 // ClientWithResponsesInterface is the interface specification for the client with responses above.
 type ClientWithResponsesInterface interface {
 
+	// GetAdminEntryWithResponse 管理端检视社区待审、隐藏或被举报对象详情
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with GET /api/v1/community/admin/entries/{id} (the `GetAdminEntry` operationId).
+	GetAdminEntryWithResponse(ctx context.Context, id string, reqEditors ...RequestEditorFn) (*GetAdminEntryResponse, error)
+
 	// ListBoyaCoursesWithResponse performs a GET /api/v1/community/boya/courses (the `ListBoyaCourses` operationId) request.
 	//
 	// 按开课时间降序排列，未知开课时间排在最后。同一开课时间按课程 ID 降序排列。.
@@ -3276,6 +3449,13 @@ type ClientWithResponsesInterface interface {
 	// ReportCommentWithResponse performs a POST /api/v1/community/comments/{id}/reports (the `ReportComment` operationId) request.
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	ReportCommentWithResponse(ctx context.Context, id string, params *ReportCommentParams, body ReportCommentJSONRequestBody, reqEditors ...RequestEditorFn) (*ReportCommentResponse, error)
+
+	// GetCommunityMediaWithResponse 读取受社区可见性保护的帖子或博雅配图
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with GET /api/v1/community/media/{ref_id} (the `GetCommunityMedia` operationId).
+	GetCommunityMediaWithResponse(ctx context.Context, refId string, reqEditors ...RequestEditorFn) (*GetCommunityMediaResponse, error)
 
 	// ListPostsWithResponse performs a GET /api/v1/community/posts (the `ListPosts` operationId) request.
 	//
@@ -3356,6 +3536,82 @@ type ClientWithResponsesInterface interface {
 	// ReportPostWithResponse performs a POST /api/v1/community/posts/{id}/reports (the `ReportPost` operationId) request.
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	ReportPostWithResponse(ctx context.Context, id string, params *ReportPostParams, body ReportPostJSONRequestBody, reqEditors ...RequestEditorFn) (*ReportPostResponse, error)
+}
+
+type GetAdminEntryResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *AdminEntry
+	// ApplicationproblemJSON400 the response for an HTTP 400 `application/problem+json` response
+	ApplicationproblemJSON400 *InvalidInput
+	// ApplicationproblemJSON401 the response for an HTTP 401 `application/problem+json` response
+	ApplicationproblemJSON401 *Unauthenticated
+	// ApplicationproblemJSON403 the response for an HTTP 403 `application/problem+json` response
+	ApplicationproblemJSON403 *Forbidden
+	// ApplicationproblemJSON404 the response for an HTTP 404 `application/problem+json` response
+	ApplicationproblemJSON404 *NotFound
+	// ApplicationproblemJSON503 the response for an HTTP 503 `application/problem+json` response
+	ApplicationproblemJSON503 *Unavailable
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r GetAdminEntryResponse) GetJSON200() *AdminEntry {
+	return r.JSON200
+}
+
+// GetApplicationproblemJSON400 returns the response for an HTTP 400 `application/problem+json` response
+func (r GetAdminEntryResponse) GetApplicationproblemJSON400() *InvalidInput {
+	return r.ApplicationproblemJSON400
+}
+
+// GetApplicationproblemJSON401 returns the response for an HTTP 401 `application/problem+json` response
+func (r GetAdminEntryResponse) GetApplicationproblemJSON401() *Unauthenticated {
+	return r.ApplicationproblemJSON401
+}
+
+// GetApplicationproblemJSON403 returns the response for an HTTP 403 `application/problem+json` response
+func (r GetAdminEntryResponse) GetApplicationproblemJSON403() *Forbidden {
+	return r.ApplicationproblemJSON403
+}
+
+// GetApplicationproblemJSON404 returns the response for an HTTP 404 `application/problem+json` response
+func (r GetAdminEntryResponse) GetApplicationproblemJSON404() *NotFound {
+	return r.ApplicationproblemJSON404
+}
+
+// GetApplicationproblemJSON503 returns the response for an HTTP 503 `application/problem+json` response
+func (r GetAdminEntryResponse) GetApplicationproblemJSON503() *Unavailable {
+	return r.ApplicationproblemJSON503
+}
+
+// GetBody returns the raw response body bytes
+func (r GetAdminEntryResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r GetAdminEntryResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetAdminEntryResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r GetAdminEntryResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
 }
 
 type ListBoyaCoursesResponse struct {
@@ -4134,6 +4390,90 @@ func (r ReportCommentResponse) StatusCode() int {
 
 // ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
 func (r ReportCommentResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+// GetCommunityMediaResponse200Headers the declared response headers of an HTTP 200 response for GetCommunityMedia
+type GetCommunityMediaResponse200Headers struct {
+	CacheControl *string
+	ETag         *string
+}
+
+type GetCommunityMediaResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// ApplicationproblemJSON400 the response for an HTTP 400 `application/problem+json` response
+	ApplicationproblemJSON400 *InvalidInput
+	// ApplicationproblemJSON401 the response for an HTTP 401 `application/problem+json` response
+	ApplicationproblemJSON401 *Unauthenticated
+	// ApplicationproblemJSON403 the response for an HTTP 403 `application/problem+json` response
+	ApplicationproblemJSON403 *Forbidden
+	// ApplicationproblemJSON404 the response for an HTTP 404 `application/problem+json` response
+	ApplicationproblemJSON404 *NotFound
+	// ApplicationproblemJSON429 the response for an HTTP 429 `application/problem+json` response
+	ApplicationproblemJSON429 *RateLimited
+	// ApplicationproblemJSON503 the response for an HTTP 503 `application/problem+json` response
+	ApplicationproblemJSON503 *Unavailable
+	// Headers200 the parsed response headers for an HTTP 200 response
+	Headers200 *GetCommunityMediaResponse200Headers
+}
+
+// GetApplicationproblemJSON400 returns the response for an HTTP 400 `application/problem+json` response
+func (r GetCommunityMediaResponse) GetApplicationproblemJSON400() *InvalidInput {
+	return r.ApplicationproblemJSON400
+}
+
+// GetApplicationproblemJSON401 returns the response for an HTTP 401 `application/problem+json` response
+func (r GetCommunityMediaResponse) GetApplicationproblemJSON401() *Unauthenticated {
+	return r.ApplicationproblemJSON401
+}
+
+// GetApplicationproblemJSON403 returns the response for an HTTP 403 `application/problem+json` response
+func (r GetCommunityMediaResponse) GetApplicationproblemJSON403() *Forbidden {
+	return r.ApplicationproblemJSON403
+}
+
+// GetApplicationproblemJSON404 returns the response for an HTTP 404 `application/problem+json` response
+func (r GetCommunityMediaResponse) GetApplicationproblemJSON404() *NotFound {
+	return r.ApplicationproblemJSON404
+}
+
+// GetApplicationproblemJSON429 returns the response for an HTTP 429 `application/problem+json` response
+func (r GetCommunityMediaResponse) GetApplicationproblemJSON429() *RateLimited {
+	return r.ApplicationproblemJSON429
+}
+
+// GetApplicationproblemJSON503 returns the response for an HTTP 503 `application/problem+json` response
+func (r GetCommunityMediaResponse) GetApplicationproblemJSON503() *Unavailable {
+	return r.ApplicationproblemJSON503
+}
+
+// GetBody returns the raw response body bytes
+func (r GetCommunityMediaResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r GetCommunityMediaResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetCommunityMediaResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r GetCommunityMediaResponse) ContentType() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Header.Get("Content-Type")
 	}
@@ -5213,6 +5553,19 @@ func (r ReportPostResponse) ContentType() string {
 	return ""
 }
 
+// GetAdminEntryWithResponse 管理端检视社区待审、隐藏或被举报对象详情
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with GET /api/v1/community/admin/entries/{id} (the `GetAdminEntry` operationId).
+func (c *ClientWithResponses) GetAdminEntryWithResponse(ctx context.Context, id string, reqEditors ...RequestEditorFn) (*GetAdminEntryResponse, error) {
+	rsp, err := c.GetAdminEntry(ctx, id, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetAdminEntryResponse(rsp)
+}
+
 // ListBoyaCoursesWithResponse performs a GET /api/v1/community/boya/courses (the `ListBoyaCourses` operationId) request.
 //
 // 按开课时间降序排列，未知开课时间排在最后。同一开课时间按课程 ID 降序排列。.
@@ -5347,6 +5700,19 @@ func (c *ClientWithResponses) ReportCommentWithResponse(ctx context.Context, id 
 		return nil, err
 	}
 	return ParseReportCommentResponse(rsp)
+}
+
+// GetCommunityMediaWithResponse 读取受社区可见性保护的帖子或博雅配图
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with GET /api/v1/community/media/{ref_id} (the `GetCommunityMedia` operationId).
+func (c *ClientWithResponses) GetCommunityMediaWithResponse(ctx context.Context, refId string, reqEditors ...RequestEditorFn) (*GetCommunityMediaResponse, error) {
+	rsp, err := c.GetCommunityMedia(ctx, refId, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetCommunityMediaResponse(rsp)
 }
 
 // ListPostsWithResponse performs a GET /api/v1/community/posts (the `ListPosts` operationId) request.
@@ -5523,6 +5889,67 @@ func (c *ClientWithResponses) ReportPostWithResponse(ctx context.Context, id str
 		return nil, err
 	}
 	return ParseReportPostResponse(rsp)
+}
+
+// ParseGetAdminEntryResponse parses an HTTP response from a GetAdminEntryWithResponse call
+func ParseGetAdminEntryResponse(rsp *http.Response) (*GetAdminEntryResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetAdminEntryResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest AdminEntry
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest InvalidInput
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Unauthenticated
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest Forbidden
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest NotFound
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest Unavailable
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON503 = &dest
+
+	}
+
+	return response, nil
 }
 
 // ParseListBoyaCoursesResponse parses an HTTP response from a ListBoyaCoursesWithResponse call
@@ -6173,6 +6600,90 @@ func ParseReportCommentResponse(rsp *http.Response) (*ReportCommentResponse, err
 		}
 		response.ApplicationproblemJSON503 = &dest
 
+	}
+
+	return response, nil
+}
+
+// ParseGetCommunityMediaResponse parses an HTTP response from a GetCommunityMediaWithResponse call
+func ParseGetCommunityMediaResponse(rsp *http.Response) (*GetCommunityMediaResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetCommunityMediaResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case rsp.StatusCode == 304:
+		break // No content-type
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest InvalidInput
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Unauthenticated
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest Forbidden
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest NotFound
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 429:
+		var dest RateLimited
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON429 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest Unavailable
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON503 = &dest
+
+	}
+
+	switch {
+	case rsp.StatusCode == 200:
+		var headers GetCommunityMediaResponse200Headers
+		if values := rsp.Header.Values("Cache-Control"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "Cache-Control", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.CacheControl = &value
+		}
+		if values := rsp.Header.Values("ETag"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "ETag", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.ETag = &value
+		}
+		response.Headers200 = &headers
 	}
 
 	return response, nil
@@ -7076,6 +7587,9 @@ func ParseReportPostResponse(rsp *http.Response) (*ReportPostResponse, error) {
 
 // ServerInterface represents all server handlers.
 type ServerInterface interface {
+	// GetAdminEntry 管理端检视社区待审、隐藏或被举报对象详情
+	// (GET /api/v1/community/admin/entries/{id})
+	GetAdminEntry(w http.ResponseWriter, r *http.Request, id string)
 
 	// (GET /api/v1/community/boya/courses)
 	ListBoyaCourses(w http.ResponseWriter, r *http.Request, params ListBoyaCoursesParams)
@@ -7103,6 +7617,9 @@ type ServerInterface interface {
 
 	// (POST /api/v1/community/comments/{id}/reports)
 	ReportComment(w http.ResponseWriter, r *http.Request, id string, params ReportCommentParams)
+	// GetCommunityMedia 读取受社区可见性保护的帖子或博雅配图
+	// (GET /api/v1/community/media/{ref_id})
+	GetCommunityMedia(w http.ResponseWriter, r *http.Request, refId string)
 
 	// (GET /api/v1/community/posts)
 	ListPosts(w http.ResponseWriter, r *http.Request, params ListPostsParams)
@@ -7149,6 +7666,32 @@ type ServerInterfaceWrapper struct {
 }
 
 type MiddlewareFunc func(http.Handler) http.Handler
+
+// GetAdminEntry operation middleware
+func (siw *ServerInterfaceWrapper) GetAdminEntry(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetAdminEntry(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
 
 // ListBoyaCourses operation middleware
 func (siw *ServerInterfaceWrapper) ListBoyaCourses(w http.ResponseWriter, r *http.Request) {
@@ -7795,6 +8338,32 @@ func (siw *ServerInterfaceWrapper) ReportComment(w http.ResponseWriter, r *http.
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.ReportComment(w, r, id, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetCommunityMedia operation middleware
+func (siw *ServerInterfaceWrapper) GetCommunityMedia(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "ref_id" -------------
+	var refId string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "ref_id", r.PathValue("ref_id"), &refId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "ref_id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetCommunityMedia(w, r, refId)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -8765,6 +9334,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 		ErrorHandlerFunc:   options.ErrorHandlerFunc,
 	}
 
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/community/admin/entries/{id}", wrapper.GetAdminEntry)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/community/boya/courses", wrapper.ListBoyaCourses)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/community/boya/courses/{id}", wrapper.GetBoyaCourse)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/community/boya/courses/{id}/materials", wrapper.ListBoyaMaterials)
@@ -8774,6 +9344,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/community/boya/qr-decode", wrapper.DecodeBoyaQrCode)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/v1/community/comments/{id}", wrapper.DeleteComment)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/community/comments/{id}/reports", wrapper.ReportComment)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/community/media/{ref_id}", wrapper.GetCommunityMedia)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/community/posts", wrapper.ListPosts)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/community/posts", wrapper.CreatePost)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/v1/community/posts/{id}", wrapper.DeletePost)

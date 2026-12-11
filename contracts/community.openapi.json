@@ -1305,6 +1305,117 @@
           }
         }
       ]
+    },
+    "/api/v1/community/admin/entries/{id}": {
+      "get": {
+        "operationId": "getAdminEntry",
+        "summary": "管理端检视社区待审、隐藏或被举报对象详情",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128,
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminEntry"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidInput"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        }
+      }
+    },
+    "/api/v1/community/media/{ref_id}": {
+      "get": {
+        "operationId": "getCommunityMedia",
+        "summary": "读取受社区可见性保护的帖子或博雅配图",
+        "parameters": [
+          {
+            "name": "ref_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128,
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Image content",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "ETag": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Not Modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidInput"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        }
+      }
     }
   },
   "components": {
@@ -1926,6 +2037,10 @@
           "created_at": {
             "type": "string",
             "format": "date-time"
+          },
+          "is_post_author": {
+            "type": "boolean",
+            "description": "仅当评论作者与主帖作者为同一账号且两者匿名状态一致时为 true，避免跨实名/匿名泄露身份。"
           }
         },
         "required": [
@@ -2064,14 +2179,26 @@
       },
       "BoyaDefaultSignType": {
         "type": "string",
-        "enum": ["regular", "self"],
-        "x-enum-varnames": ["BoyaDefaultSignTypeRegular", "BoyaDefaultSignTypeSelf"],
+        "enum": [
+          "regular",
+          "self"
+        ],
+        "x-enum-varnames": [
+          "BoyaDefaultSignTypeRegular",
+          "BoyaDefaultSignTypeSelf"
+        ],
         "description": "来源课程的默认签到方式。regular 为常规签到，self 为自主签到。"
       },
       "BoyaSelectType": {
         "type": "string",
-        "enum": ["direct", "lottery"],
-        "x-enum-varnames": ["BoyaSelectTypeDirect", "BoyaSelectTypeLottery"],
+        "enum": [
+          "direct",
+          "lottery"
+        ],
+        "x-enum-varnames": [
+          "BoyaSelectTypeDirect",
+          "BoyaSelectTypeLottery"
+        ],
         "description": "direct 为直接选课，lottery 为抽签。"
       },
       "BoyaCourse": {
@@ -2308,7 +2435,9 @@
       "BoyaQrDecodeResult": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["matched"],
+        "required": [
+          "matched"
+        ],
         "properties": {
           "matched": {
             "type": "boolean",
@@ -2338,10 +2467,10 @@
                   "pattern": "[\\x00-\\x1f\\x7f]"
                 },
                 {
-                  "pattern": "^[ \u0085\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]*$"
+                  "pattern": "^[    -     　]*$"
                 },
                 {
-                  "pattern": "^[ \u0085\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]*([jJ][aA][vV][aA][sS][cC][rR][iI][pP][tT]|[dD][aA][tT][aA]|[vV][bB][sS][cC][rR][iI][pP][tT]):"
+                  "pattern": "^[    -     　]*([jJ][aA][vV][aA][sS][cC][rR][iI][pP][tT]|[dD][aA][tT][aA]|[vV][bB][sS][cC][rR][iI][pP][tT]):"
                 }
               ]
             }
@@ -2777,6 +2906,123 @@
             }
           }
         }
+      },
+      "AdminEntry": {
+        "type": "object",
+        "additionalProperties": false,
+        "description": "管理后台审核目标检视视图，匿名内容仍保持匿名隔离。",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "community_post",
+              "community_comment",
+              "boya_material"
+            ]
+          },
+          "school_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$"
+          },
+          "parent_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$"
+          },
+          "state": {
+            "$ref": "#/components/schemas/State"
+          },
+          "revision": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1
+          },
+          "anonymous": {
+            "type": "boolean"
+          },
+          "author": {
+            "$ref": "#/components/schemas/Author"
+          },
+          "zone": {
+            "$ref": "#/components/schemas/Zone"
+          },
+          "channel": {
+            "$ref": "#/components/schemas/Channel"
+          },
+          "title": {
+            "type": "string",
+            "maxLength": 120
+          },
+          "body": {
+            "type": "string",
+            "maxLength": 8000
+          },
+          "tags": {
+            "type": "array",
+            "maxItems": 8,
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 32
+            }
+          },
+          "images": {
+            "type": "array",
+            "maxItems": 9,
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            }
+          },
+          "linked_target": {
+            "$ref": "#/components/schemas/LinkedTarget"
+          },
+          "mutual_aid": {
+            "$ref": "#/components/schemas/MutualAid"
+          },
+          "attendance_tags": {
+            "type": "array",
+            "maxItems": 4,
+            "items": {
+              "$ref": "#/components/schemas/BoyaAttendanceTag"
+            }
+          },
+          "check_in_attachment": {
+            "$ref": "#/components/schemas/BoyaQrAttachment"
+          },
+          "check_out_attachment": {
+            "$ref": "#/components/schemas/BoyaQrAttachment"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "school_id",
+          "state",
+          "revision",
+          "anonymous",
+          "author",
+          "created_at",
+          "updated_at"
+        ]
       }
     },
     "responses": {

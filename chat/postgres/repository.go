@@ -234,6 +234,7 @@ func (r *Repository) SchoolSummary(ctx context.Context, schoolID string) (chat.S
 		SchoolID:       schoolID,
 		TotalRooms:     row.TotalRooms,
 		LatestRevision: row.LatestRevision,
+		Digest:         row.Digest,
 	}, nil
 }
 
@@ -243,7 +244,45 @@ func (r *Repository) SchoolRevision(ctx context.Context, schoolID string) (strin
 	if err != nil {
 		return "", err
 	}
-	return fmt.Sprintf("%d-%d", sum.TotalRooms, sum.LatestRevision), nil
+	return fmt.Sprintf("%d-%d-%d", sum.TotalRooms, sum.LatestRevision, sum.Digest), nil
+}
+
+// CheckRuntime verifies that the current database connection is a least-privilege
+// runtime role restricted to community_chat immutable audit and outbox boundaries.
+func (r *Repository) CheckRuntime(ctx context.Context) error {
+	if r == nil || r.Pool == nil {
+		return chat.ErrInvalid
+	}
+	unsafe, err := db.New(r.Pool).CheckChatRuntimeUnsafe(ctx)
+	if err != nil {
+		return err
+	}
+	if unsafe {
+		return chat.ErrInvalid
+	}
+	return nil
+}
+
+// GrantRuntime runs as the migration owner after the runtime login has been provisioned.
+func GrantRuntime(ctx context.Context, pool *pgxpool.Pool, role string) error {
+	if pool == nil || role == "" || strings.EqualFold(role, "public") || strings.IndexByte(role, 0) >= 0 {
+		return chat.ErrInvalid
+	}
+	quoted := pgx.Identifier{role}.Sanitize()
+	statements := []string{
+		"GRANT USAGE ON SCHEMA community_chat TO " + quoted,
+		"GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA community_chat TO " + quoted,
+		"GRANT USAGE ON ALL SEQUENCES IN SCHEMA community_chat TO " + quoted,
+		"GRANT EXECUTE ON FUNCTION community_chat.prune_delivered_outbox(timestamptz, integer) TO " + quoted,
+		"REVOKE UPDATE, DELETE, TRUNCATE ON community_chat.audit FROM " + quoted,
+		"REVOKE DELETE, TRUNCATE ON community_chat.outbox_events FROM " + quoted,
+	}
+	for _, stmt := range statements {
+		if _, err := pool.Exec(ctx, stmt); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // PruneDeliveredOutbox deletes delivered outbox rows older than before via the SECURITY DEFINER helper.

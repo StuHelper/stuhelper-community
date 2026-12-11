@@ -1,7 +1,12 @@
 package posts
 
 import (
+	"bytes"
 	"context"
+	"image"
+	_ "image/gif"
+	_ "image/jpeg"
+	_ "image/png"
 	"net/http"
 	"slices"
 	"sort"
@@ -14,6 +19,11 @@ import (
 	"github.com/StuHelper/stuhelper-community/sdk"
 )
 
+const (
+	maxBoyaQRDimension = 12000
+	maxBoyaQRPixels    = 64_000_000
+)
+
 func publishedCourse(tx Tx, school, id string) (sdk.BoyaCourse, error) {
 	course, err := tx.Course(school, id, false)
 	if err == nil && course.State != sdk.BoyaCourseStatePublished {
@@ -22,7 +32,7 @@ func publishedCourse(tx Tx, school, id string) (sdk.BoyaCourse, error) {
 	return course.BoyaCourse, err
 }
 
-func (s *Service) DecodeBoyaQRCode(ctx context.Context, actor community.Principal, schoolID string, image []byte, _ string) (sdk.BoyaQrDecodeResult, error) {
+func (s *Service) DecodeBoyaQRCode(ctx context.Context, actor community.Principal, schoolID string, imageBytes []byte, _ string) (sdk.BoyaQrDecodeResult, error) {
 	var out sdk.BoyaQrDecodeResult
 	if err := s.authorize(ctx, actor, schoolID, community.Write); err != nil {
 		return out, err
@@ -31,19 +41,27 @@ func (s *Service) DecodeBoyaQRCode(ctx context.Context, actor community.Principa
 	if err != nil {
 		return out, err
 	}
-	if len(image) == 0 || len(image) > lim.MaxBoyaQRImageBytes {
+	if len(imageBytes) == 0 || len(imageBytes) > lim.MaxBoyaQRImageBytes {
 		return out, community.ErrInput
 	}
-	detectedType := http.DetectContentType(image)
+	detectedType := http.DetectContentType(imageBytes)
 	switch detectedType {
-	case "image/jpeg", "image/png", "image/webp", "image/gif":
+	case "image/jpeg", "image/png", "image/gif":
+		if cfg, _, err := image.DecodeConfig(bytes.NewReader(imageBytes)); err == nil {
+			if cfg.Width <= 0 || cfg.Height <= 0 ||
+				cfg.Width > maxBoyaQRDimension || cfg.Height > maxBoyaQRDimension ||
+				int64(cfg.Width)*int64(cfg.Height) > maxBoyaQRPixels {
+				return out, community.ErrInput
+			}
+		}
+	case "image/webp":
 	default:
 		return out, community.ErrInput
 	}
 	if s.host.QrDecoder == nil {
 		return out, community.ErrUnavailable
 	}
-	payload, matched, err := s.host.QrDecoder.DecodeQRCode(ctx, image, detectedType)
+	payload, matched, err := s.host.QrDecoder.DecodeQRCode(ctx, imageBytes, detectedType)
 	if err != nil || !matched {
 		return out, err
 	}
@@ -73,34 +91,52 @@ func (s *Service) GetBoyaCourse(ctx context.Context, actor community.Principal, 
 	return out, err
 }
 
-func (s *Service) ListBoyaCourses(ctx context.Context, actor community.Principal, p sdk.ListBoyaCoursesParams) (sdk.BoyaCoursePage, error) {
-	out := sdk.BoyaCoursePage{Items: []sdk.BoyaCourse{}}
-	if err := s.authorize(ctx, actor, p.SchoolId, community.Read); err != nil {
-		return out, err
+func (s *Service) parseBoyaCoursesQuery(ctx context.Context, p sdk.ListBoyaCoursesParams) (CourseFilter, pageCursor, int, error) {
+	if !validID(p.SchoolId) {
+		return CourseFilter{}, pageCursor{}, 0, community.ErrInput
 	}
 	lim, err := s.limits(ctx, p.SchoolId)
 	if err != nil {
-		return out, err
+		return CourseFilter{}, pageCursor{}, 0, err
 	}
 	if (p.Q != nil && !validText(*p.Q, 1, 120)) ||
 		(p.StartsFrom != nil && p.StartsBefore != nil && !p.StartsFrom.Before(*p.StartsBefore)) {
-		return out, community.ErrInput
+		return CourseFilter{}, pageCursor{}, 0, community.ErrInput
 	}
 	for _, filter := range []*string{p.Category, p.Campus, p.College, p.Semester} {
 		if filter != nil && !validText(*filter, 1, 255) {
-			return out, community.ErrInput
+			return CourseFilter{}, pageCursor{}, 0, community.ErrInput
 		}
 	}
 	f := CourseFilter{School: p.SchoolId, Q: value(p.Q), Category: value(p.Category), Campus: value(p.Campus), College: value(p.College), Semester: value(p.Semester), StartsFrom: p.StartsFrom, StartsBefore: p.StartsBefore}
 	cursor, err := parseCursor(value(p.Cursor), f)
 	if err != nil {
-		return out, err
+		return CourseFilter{}, pageCursor{}, 0, err
 	}
 	size, err := pageLimit(p.Limit, lim)
 	if err != nil {
-		return out, err
+		return CourseFilter{}, pageCursor{}, 0, err
 	}
 	f.BeforeStart, f.BeforeID, f.Limit = cursor.At, cursor.ID, size+1
+	return f, cursor, size, nil
+}
+
+// ValidateBoyaCoursesParams validates query filters, date bounds, limit, and cursor
+// before conditional ETag/304 evaluation.
+func (s *Service) ValidateBoyaCoursesParams(ctx context.Context, p sdk.ListBoyaCoursesParams) error {
+	_, _, _, err := s.parseBoyaCoursesQuery(ctx, p)
+	return err
+}
+
+func (s *Service) ListBoyaCourses(ctx context.Context, actor community.Principal, p sdk.ListBoyaCoursesParams) (sdk.BoyaCoursePage, error) {
+	out := sdk.BoyaCoursePage{Items: []sdk.BoyaCourse{}}
+	if err := s.authorize(ctx, actor, p.SchoolId, community.Read); err != nil {
+		return out, err
+	}
+	f, cursor, size, err := s.parseBoyaCoursesQuery(ctx, p)
+	if err != nil {
+		return out, err
+	}
 	err = s.repo.Transaction(ctx, func(tx Tx) error {
 		rows, err := tx.ListCourses(f)
 		if err != nil {
@@ -122,6 +158,9 @@ func (s *Service) ListBoyaCourses(ctx context.Context, actor community.Principal
 func (s *Service) CreateBoyaMaterial(ctx context.Context, actor community.Principal, school, id, key string, in sdk.CreateBoyaMaterial) (sdk.ContentReceipt, error) {
 	var out sdk.ContentReceipt
 	if err := s.authorize(ctx, actor, school, community.Write); err != nil {
+		return out, err
+	}
+	if err := s.AllowActor(actor, "write"); err != nil {
 		return out, err
 	}
 	lim, err := s.limits(ctx, school)
@@ -162,9 +201,25 @@ func (s *Service) CreateBoyaMaterial(ctx context.Context, actor community.Princi
 			e.Images = append(e.Images, image)
 		}
 	}
-	return mutate(ctx, s, writeKey(actor, school, key), "boya.material.create", id, in, func(tx Tx) (sdk.ContentReceipt, error) {
-		return s.seedEntry(ctx, tx, e)
-	})
+	return mutatePrepared(ctx, s, writeKey(actor, school, key), "boya.material.create", id, in,
+		func() (sdk.State, error) {
+			return s.prepareEntry(ctx, e)
+		},
+		func(tx Tx, state sdk.State) (sdk.ContentReceipt, error) {
+			if _, err := tx.Course(school, id, true); err != nil {
+				return out, err
+			}
+			if lim.MaxBoyaMaterialsPerUserPerCourse > 0 {
+				count, err := tx.CountActiveBoyaMaterialsByOwner(school, id, actor)
+				if err != nil {
+					return out, err
+				}
+				if count >= int64(lim.MaxBoyaMaterialsPerUserPerCourse) {
+					return out, community.ErrConflict
+				}
+			}
+			return s.commitSeedEntry(tx, e, state)
+		})
 }
 
 func normalizeBoyaAttendanceTags(tags []sdk.BoyaAttendanceTag) ([]sdk.BoyaAttendanceTag, error) {
@@ -249,32 +304,74 @@ func (s *Service) boyaAttachmentView(ctx context.Context, actor community.Princi
 }
 
 func (s *Service) ListBoyaMaterials(ctx context.Context, actor community.Principal, id string, p sdk.ListBoyaMaterialsParams) (sdk.BoyaMaterialPage, error) {
-	if !validID(id) {
-		return sdk.BoyaMaterialPage{}, community.ErrInput
+	out := sdk.BoyaMaterialPage{Items: []sdk.BoyaMaterial{}}
+	if err := s.authorize(ctx, actor, p.SchoolId, community.Read); err != nil {
+		return out, err
 	}
-	items, next, err := listEntries(ctx, s, actor, community.BoyaMaterial, PageFilter{School: p.SchoolId, ParentID: id}, p.Cursor, p.Limit,
-		func(tx Tx) error {
-			_, err := publishedCourse(tx, p.SchoolId, id)
+	if !validID(id) {
+		return out, community.ErrInput
+	}
+	lim, err := s.limits(ctx, p.SchoolId)
+	if err != nil {
+		return out, err
+	}
+	f := PageFilter{School: p.SchoolId, ParentID: id}
+	scopedCursor, err := parseCursor(value(p.Cursor), struct {
+		Kind   community.Kind
+		Filter PageFilter
+	}{community.BoyaMaterial, f})
+	if err != nil {
+		return out, err
+	}
+	size, err := pageLimit(p.Limit, lim)
+	if err != nil {
+		return out, err
+	}
+	f.Before, f.BeforeID, f.Limit = value(scopedCursor.At), scopedCursor.ID, size+1
+	f.Actor = actor
+	f.Moderator, err = s.moderator(ctx, actor, f.School)
+	if err != nil {
+		return out, err
+	}
+	var entries []Entry
+	if err := s.repo.Transaction(ctx, func(tx Tx) error {
+		if _, err := publishedCourse(tx, p.SchoolId, id); err != nil {
 			return err
-		}, func(_ Tx, e Entry) (sdk.BoyaMaterial, bool, error) {
-			a, err := s.authorView(ctx, actor, e)
-			if err != nil {
-				return sdk.BoyaMaterial{}, false, err
-			}
-			checkIn, err := s.boyaAttachmentView(ctx, actor, e.Object, e.CheckInAttachment)
-			if err != nil {
-				return sdk.BoyaMaterial{}, false, err
-			}
-			checkOut, err := s.boyaAttachmentView(ctx, actor, e.Object, e.CheckOutAttachment)
-			return sdk.BoyaMaterial{
-				Id: e.ID, SchoolId: e.School, BoyaCourseId: e.ParentID,
-				Title: &e.Title, Description: &e.Body, Tags: &e.Tags,
-				CheckInAttachment: checkIn, CheckOutAttachment: checkOut,
-				Anonymous: &e.Anonymous, Author: a, State: e.State, Revision: e.Revision, CreatedAt: e.CreatedAt,
-				AttendanceTags: e.AttendanceTags,
-			}, true, err
+		}
+		var err error
+		entries, err = tx.ListEntries(community.BoyaMaterial, f)
+		return err
+	}); err != nil {
+		return out, err
+	}
+	if len(entries) > size {
+		last := entries[size-1]
+		out.NextCursor = scopedCursor.next(&last.CreatedAt, last.ID)
+		entries = entries[:size]
+	}
+	authors, err := s.resolveAuthors(ctx, entries)
+	if err != nil {
+		return out, err
+	}
+	for _, e := range entries {
+		a := buildAuthorView(actor, e, authors)
+		checkIn, err := s.boyaAttachmentView(ctx, actor, e.Object, e.CheckInAttachment)
+		if err != nil {
+			return out, err
+		}
+		checkOut, err := s.boyaAttachmentView(ctx, actor, e.Object, e.CheckOutAttachment)
+		if err != nil {
+			return out, err
+		}
+		out.Items = append(out.Items, sdk.BoyaMaterial{
+			Id: e.ID, SchoolId: e.School, BoyaCourseId: e.ParentID,
+			Title: &e.Title, Description: &e.Body, Tags: &e.Tags,
+			CheckInAttachment: checkIn, CheckOutAttachment: checkOut,
+			Anonymous: &e.Anonymous, Author: a, State: e.State, Revision: e.Revision, CreatedAt: e.CreatedAt,
+			AttendanceTags: e.AttendanceTags,
 		})
-	return sdk.BoyaMaterialPage{Items: items, NextCursor: next}, err
+	}
+	return out, nil
 }
 
 func courseView(c Course) sdk.BoyaCourse {
@@ -472,6 +569,12 @@ func (s *BoyaSynchronizer) UpsertBoyaCourses(ctx context.Context, school string,
 				return err
 			}
 			if !changed {
+				// Out-of-order older snapshots are idempotently skipped without rolling back
+				// newer rows in the same batch. Only same-timestamp divergent payloads conflict.
+				if row.SyncedAt.Before(saved.SyncedAt) {
+					items = append(items, saved.BoyaCourse)
+					continue
+				}
 				row.Id, row.PostCount, row.MaterialImageCount = saved.Id, saved.PostCount, saved.MaterialImageCount
 				expected, err := digest(row)
 				if err != nil {

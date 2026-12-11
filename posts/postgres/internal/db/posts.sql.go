@@ -71,6 +71,125 @@ func (q *Queries) AdjustPostLikeCount(ctx context.Context, arg AdjustPostLikeCou
 	return like_count, err
 }
 
+const anonymizeOwnerBoyaMaterials = `-- name: AnonymizeOwnerBoyaMaterials :exec
+UPDATE community_posts.boya_materials
+SET author_issuer = $3,
+    author_subject = $4,
+    anonymous = true,
+    state = CASE WHEN state = 'pending_review' THEN 'deleted' ELSE state END,
+    images = '{}'::text[],
+    check_in_image = '',
+    check_out_image = '',
+    revision = revision + 1,
+    updated_at = $5
+WHERE author_issuer = $1 AND author_subject = $2
+`
+
+type AnonymizeOwnerBoyaMaterialsParams struct {
+	AuthorIssuer    string
+	AuthorSubject   string
+	AuthorIssuer_2  string
+	AuthorSubject_2 string
+	UpdatedAt       pgtype.Timestamptz
+}
+
+func (q *Queries) AnonymizeOwnerBoyaMaterials(ctx context.Context, arg AnonymizeOwnerBoyaMaterialsParams) error {
+	_, err := q.db.Exec(ctx, anonymizeOwnerBoyaMaterials,
+		arg.AuthorIssuer,
+		arg.AuthorSubject,
+		arg.AuthorIssuer_2,
+		arg.AuthorSubject_2,
+		arg.UpdatedAt,
+	)
+	return err
+}
+
+const anonymizeOwnerComments = `-- name: AnonymizeOwnerComments :exec
+UPDATE community_posts.comments
+SET author_issuer = $3,
+    author_subject = $4,
+    anonymous = true,
+    state = CASE WHEN state = 'pending_review' THEN 'deleted' ELSE state END,
+    revision = revision + 1,
+    updated_at = $5
+WHERE author_issuer = $1 AND author_subject = $2
+`
+
+type AnonymizeOwnerCommentsParams struct {
+	AuthorIssuer    string
+	AuthorSubject   string
+	AuthorIssuer_2  string
+	AuthorSubject_2 string
+	UpdatedAt       pgtype.Timestamptz
+}
+
+func (q *Queries) AnonymizeOwnerComments(ctx context.Context, arg AnonymizeOwnerCommentsParams) error {
+	_, err := q.db.Exec(ctx, anonymizeOwnerComments,
+		arg.AuthorIssuer,
+		arg.AuthorSubject,
+		arg.AuthorIssuer_2,
+		arg.AuthorSubject_2,
+		arg.UpdatedAt,
+	)
+	return err
+}
+
+const anonymizeOwnerPosts = `-- name: AnonymizeOwnerPosts :exec
+UPDATE community_posts.posts
+SET author_issuer = $3,
+    author_subject = $4,
+    anonymous = true,
+    state = CASE WHEN state = 'pending_review' THEN 'deleted' ELSE state END,
+    images = '{}'::text[],
+    mutual_aid = CASE WHEN mutual_aid IS NULL THEN NULL ELSE mutual_aid - 'contact_hint' END,
+    revision = revision + 1,
+    updated_at = $5
+WHERE author_issuer = $1 AND author_subject = $2
+`
+
+type AnonymizeOwnerPostsParams struct {
+	AuthorIssuer    string
+	AuthorSubject   string
+	AuthorIssuer_2  string
+	AuthorSubject_2 string
+	UpdatedAt       pgtype.Timestamptz
+}
+
+func (q *Queries) AnonymizeOwnerPosts(ctx context.Context, arg AnonymizeOwnerPostsParams) error {
+	_, err := q.db.Exec(ctx, anonymizeOwnerPosts,
+		arg.AuthorIssuer,
+		arg.AuthorSubject,
+		arg.AuthorIssuer_2,
+		arg.AuthorSubject_2,
+		arg.UpdatedAt,
+	)
+	return err
+}
+
+const anonymizeOwnerReactions = `-- name: AnonymizeOwnerReactions :exec
+UPDATE community_posts.reactions
+SET actor_issuer = $3,
+    actor_subject = $4
+WHERE actor_issuer = $1 AND actor_subject = $2
+`
+
+type AnonymizeOwnerReactionsParams struct {
+	ActorIssuer    string
+	ActorSubject   string
+	ActorIssuer_2  string
+	ActorSubject_2 string
+}
+
+func (q *Queries) AnonymizeOwnerReactions(ctx context.Context, arg AnonymizeOwnerReactionsParams) error {
+	_, err := q.db.Exec(ctx, anonymizeOwnerReactions,
+		arg.ActorIssuer,
+		arg.ActorSubject,
+		arg.ActorIssuer_2,
+		arg.ActorSubject_2,
+	)
+	return err
+}
+
 const boyaMaterialsCourseRevision = `-- name: BoyaMaterialsCourseRevision :one
 SELECT count(*)::bigint AS total_materials,
        coalesce(sum(revision), 0)::bigint AS revision_sum,
@@ -121,6 +240,21 @@ func (q *Queries) CommentsPostRevision(ctx context.Context, arg CommentsPostRevi
 	var i CommentsPostRevisionRow
 	err := row.Scan(&i.TotalComments, &i.RevisionSum, &i.Digest)
 	return i, err
+}
+
+const deleteOwnerReceipts = `-- name: DeleteOwnerReceipts :exec
+DELETE FROM community_posts.idempotency_receipts
+WHERE actor_issuer = $1 AND actor_subject = $2
+`
+
+type DeleteOwnerReceiptsParams struct {
+	ActorIssuer  string
+	ActorSubject string
+}
+
+func (q *Queries) DeleteOwnerReceipts(ctx context.Context, arg DeleteOwnerReceiptsParams) error {
+	_, err := q.db.Exec(ctx, deleteOwnerReceipts, arg.ActorIssuer, arg.ActorSubject)
+	return err
 }
 
 const deleteReaction = `-- name: DeleteReaction :execrows
@@ -926,6 +1060,32 @@ func (q *Queries) InsertBoyaMaterial(ctx context.Context, arg InsertBoyaMaterial
 	return err
 }
 
+const insertClosedOwner = `-- name: InsertClosedOwner :execrows
+INSERT INTO community_posts.closed_owners (closure_id, owner_issuer, owner_subject, closed_at)
+VALUES ($1, $2, $3, $4)
+ON CONFLICT (closure_id) DO NOTHING
+`
+
+type InsertClosedOwnerParams struct {
+	ClosureID    string
+	OwnerIssuer  string
+	OwnerSubject string
+	ClosedAt     pgtype.Timestamptz
+}
+
+func (q *Queries) InsertClosedOwner(ctx context.Context, arg InsertClosedOwnerParams) (int64, error) {
+	result, err := q.db.Exec(ctx, insertClosedOwner,
+		arg.ClosureID,
+		arg.OwnerIssuer,
+		arg.OwnerSubject,
+		arg.ClosedAt,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const insertComment = `-- name: InsertComment :exec
 INSERT INTO community_posts.comments (
     id, school_id, post_id, author_issuer, author_subject, body, anonymous, state, revision, created_at, updated_at
@@ -1048,6 +1208,153 @@ func (q *Queries) InsertReaction(ctx context.Context, arg InsertReactionParams) 
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const listOwnerBoyaMaterialsForClosure = `-- name: ListOwnerBoyaMaterialsForClosure :many
+SELECT id, school_id, boya_course_id, state, revision, images, media_revision
+FROM community_posts.boya_materials
+WHERE author_issuer = $1 AND author_subject = $2
+FOR UPDATE
+`
+
+type ListOwnerBoyaMaterialsForClosureParams struct {
+	AuthorIssuer  string
+	AuthorSubject string
+}
+
+type ListOwnerBoyaMaterialsForClosureRow struct {
+	ID            string
+	SchoolID      string
+	BoyaCourseID  string
+	State         string
+	Revision      int64
+	Images        []string
+	MediaRevision int64
+}
+
+func (q *Queries) ListOwnerBoyaMaterialsForClosure(ctx context.Context, arg ListOwnerBoyaMaterialsForClosureParams) ([]ListOwnerBoyaMaterialsForClosureRow, error) {
+	rows, err := q.db.Query(ctx, listOwnerBoyaMaterialsForClosure, arg.AuthorIssuer, arg.AuthorSubject)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListOwnerBoyaMaterialsForClosureRow{}
+	for rows.Next() {
+		var i ListOwnerBoyaMaterialsForClosureRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.SchoolID,
+			&i.BoyaCourseID,
+			&i.State,
+			&i.Revision,
+			&i.Images,
+			&i.MediaRevision,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listOwnerPostsForClosure = `-- name: ListOwnerPostsForClosure :many
+SELECT id, school_id, state, revision, images, media_revision, coalesce(boya_course_id, '')::text AS boya_course_id
+FROM community_posts.posts
+WHERE author_issuer = $1 AND author_subject = $2
+FOR UPDATE
+`
+
+type ListOwnerPostsForClosureParams struct {
+	AuthorIssuer  string
+	AuthorSubject string
+}
+
+type ListOwnerPostsForClosureRow struct {
+	ID            string
+	SchoolID      string
+	State         string
+	Revision      int64
+	Images        []string
+	MediaRevision int64
+	BoyaCourseID  string
+}
+
+func (q *Queries) ListOwnerPostsForClosure(ctx context.Context, arg ListOwnerPostsForClosureParams) ([]ListOwnerPostsForClosureRow, error) {
+	rows, err := q.db.Query(ctx, listOwnerPostsForClosure, arg.AuthorIssuer, arg.AuthorSubject)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListOwnerPostsForClosureRow{}
+	for rows.Next() {
+		var i ListOwnerPostsForClosureRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.SchoolID,
+			&i.State,
+			&i.Revision,
+			&i.Images,
+			&i.MediaRevision,
+			&i.BoyaCourseID,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listViewerReactionsByPosts = `-- name: ListViewerReactionsByPosts :many
+SELECT post_id,
+       coalesce(bool_or(action = 'like'), false)::boolean AS liked,
+       coalesce(bool_or(action = 'collect'), false)::boolean AS collected
+FROM community_posts.reactions
+WHERE school_id = $1 AND post_id = ANY($2::text[]) AND actor_issuer = $3 AND actor_subject = $4
+GROUP BY post_id
+`
+
+type ListViewerReactionsByPostsParams struct {
+	SchoolID     string
+	Column2      []string
+	ActorIssuer  string
+	ActorSubject string
+}
+
+type ListViewerReactionsByPostsRow struct {
+	PostID    string
+	Liked     bool
+	Collected bool
+}
+
+func (q *Queries) ListViewerReactionsByPosts(ctx context.Context, arg ListViewerReactionsByPostsParams) ([]ListViewerReactionsByPostsRow, error) {
+	rows, err := q.db.Query(ctx, listViewerReactionsByPosts,
+		arg.SchoolID,
+		arg.Column2,
+		arg.ActorIssuer,
+		arg.ActorSubject,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListViewerReactionsByPostsRow{}
+	for rows.Next() {
+		var i ListViewerReactionsByPostsRow
+		if err := rows.Scan(&i.PostID, &i.Liked, &i.Collected); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const schoolPostSummary = `-- name: SchoolPostSummary :one

@@ -87,6 +87,76 @@ SELECT coalesce(bool_or(action = 'like'), false)::boolean AS liked,
 FROM community_posts.reactions
 WHERE school_id = $1 AND post_id = $2 AND actor_issuer = $3 AND actor_subject = $4;
 
+-- name: ListViewerReactionsByPosts :many
+SELECT post_id,
+       coalesce(bool_or(action = 'like'), false)::boolean AS liked,
+       coalesce(bool_or(action = 'collect'), false)::boolean AS collected
+FROM community_posts.reactions
+WHERE school_id = $1 AND post_id = ANY($2::text[]) AND actor_issuer = $3 AND actor_subject = $4
+GROUP BY post_id;
+
+-- name: InsertClosedOwner :execrows
+INSERT INTO community_posts.closed_owners (closure_id, owner_issuer, owner_subject, closed_at)
+VALUES ($1, $2, $3, $4)
+ON CONFLICT (closure_id) DO NOTHING;
+
+-- name: ListOwnerPostsForClosure :many
+SELECT id, school_id, state, revision, images, media_revision, coalesce(boya_course_id, '')::text AS boya_course_id
+FROM community_posts.posts
+WHERE author_issuer = $1 AND author_subject = $2
+FOR UPDATE;
+
+-- name: AnonymizeOwnerPosts :exec
+UPDATE community_posts.posts
+SET author_issuer = $3,
+    author_subject = $4,
+    anonymous = true,
+    state = CASE WHEN state = 'pending_review' THEN 'deleted' ELSE state END,
+    images = '{}'::text[],
+    mutual_aid = CASE WHEN mutual_aid IS NULL THEN NULL ELSE mutual_aid - 'contact_hint' END,
+    revision = revision + 1,
+    updated_at = $5
+WHERE author_issuer = $1 AND author_subject = $2;
+
+-- name: AnonymizeOwnerComments :exec
+UPDATE community_posts.comments
+SET author_issuer = $3,
+    author_subject = $4,
+    anonymous = true,
+    state = CASE WHEN state = 'pending_review' THEN 'deleted' ELSE state END,
+    revision = revision + 1,
+    updated_at = $5
+WHERE author_issuer = $1 AND author_subject = $2;
+
+-- name: ListOwnerBoyaMaterialsForClosure :many
+SELECT id, school_id, boya_course_id, state, revision, images, media_revision
+FROM community_posts.boya_materials
+WHERE author_issuer = $1 AND author_subject = $2
+FOR UPDATE;
+
+-- name: AnonymizeOwnerBoyaMaterials :exec
+UPDATE community_posts.boya_materials
+SET author_issuer = $3,
+    author_subject = $4,
+    anonymous = true,
+    state = CASE WHEN state = 'pending_review' THEN 'deleted' ELSE state END,
+    images = '{}'::text[],
+    check_in_image = '',
+    check_out_image = '',
+    revision = revision + 1,
+    updated_at = $5
+WHERE author_issuer = $1 AND author_subject = $2;
+
+-- name: AnonymizeOwnerReactions :exec
+UPDATE community_posts.reactions
+SET actor_issuer = $3,
+    actor_subject = $4
+WHERE actor_issuer = $1 AND actor_subject = $2;
+
+-- name: DeleteOwnerReceipts :exec
+DELETE FROM community_posts.idempotency_receipts
+WHERE actor_issuer = $1 AND actor_subject = $2;
+
 -- name: GetComment :one
 SELECT id, school_id, author_issuer, author_subject, state, revision, created_at, updated_at, anonymous,
        post_id, body

@@ -89,6 +89,11 @@ func (r *Repository) outboxQueue() (*outbox.Queue, error) {
 	return outbox.New(Schema)
 }
 
+// OutboxQueue returns the platform outbox queue bound to community_posts for host relay wiring.
+func (r *Repository) OutboxQueue() (*outbox.Queue, error) {
+	return r.outboxQueue()
+}
+
 type transaction struct {
 	ctx            context.Context
 	tx             pgx.Tx
@@ -245,6 +250,22 @@ func (r *Repository) BoyaCoursesRevision(ctx context.Context, schoolID string) (
 		row.TotalMaterials, row.MaterialsRevisionSum, row.MaterialsDigest), nil
 }
 
+func (r *Repository) PublishedBoyaCourseRevision(ctx context.Context, schoolID, courseID string) (string, error) {
+	if r == nil || r.Pool == nil || strings.TrimSpace(schoolID) == "" || strings.TrimSpace(courseID) == "" {
+		return "", community.ErrInput
+	}
+	row, err := db.New(r.Pool).GetPublishedBoyaCourseRevision(ctx, db.GetPublishedBoyaCourseRevisionParams{
+		SchoolID: schoolID,
+		ID:       courseID,
+	})
+	if err != nil {
+		return "", dbError(err)
+	}
+	return fmt.Sprintf("bc:%d-%d-%d:m:%d-%d-%d",
+		row.Revision, row.PostCount, row.MaterialImageCount,
+		row.TotalMaterials, row.MaterialsRevisionSum, row.MaterialsDigest), nil
+}
+
 func (r *Repository) BoyaMaterialsRevision(ctx context.Context, schoolID, courseID string) (string, error) {
 	if r == nil || r.Pool == nil || strings.TrimSpace(schoolID) == "" || strings.TrimSpace(courseID) == "" {
 		return "", community.ErrInput
@@ -299,6 +320,89 @@ func (r *Repository) PruneDeliveredOutbox(ctx context.Context, before time.Time,
 		return 0, dbError(err)
 	}
 	return n, nil
+}
+
+// PruneExpiredReceipts deletes old idempotency receipts in bounded batches.
+func (r *Repository) PruneExpiredReceipts(ctx context.Context, before time.Time, limit int) (int64, error) {
+	if r == nil || r.Pool == nil || limit < 1 || limit > 1000 {
+		return 0, community.ErrInput
+	}
+	n, err := db.New(r.Pool).PruneExpiredReceipts(ctx, db.PruneExpiredReceiptsParams{
+		CreatedAt: tsParam(before),
+		Limit:     int32(limit),
+	})
+	if err != nil {
+		return 0, dbError(err)
+	}
+	return n, nil
+}
+
+// ReadAudit queries community_posts.audit_logs with dynamic filters for the admin audit console.
+func (r *Repository) ReadAudit(ctx context.Context, f posts.AuditFilter) (posts.AuditPage, error) {
+	if r == nil || r.Pool == nil {
+		return posts.AuditPage{}, community.ErrInvalidConfig
+	}
+	limit := f.Limit
+	if limit <= 0 {
+		limit = 50
+	}
+	if limit > 200 {
+		limit = 200
+	}
+	builder := psql.Select(
+		"id", "actor_issuer", "actor_subject", "school_id", "object_id", "action", "result", "revision", "occurred_at",
+	).From("community_posts.audit_logs")
+	if len(f.Schools) > 0 {
+		builder = builder.Where(sq.Eq{"school_id": f.Schools})
+	}
+	if f.ObjectID != "" {
+		builder = builder.Where(sq.Eq{"object_id": f.ObjectID})
+	}
+	if f.Actor != "" {
+		builder = builder.Where(sq.Eq{"actor_subject": f.Actor})
+	}
+	if f.Action != "" {
+		builder = builder.Where(sq.Eq{"action": f.Action})
+	}
+	if f.Result != "" {
+		builder = builder.Where(sq.Eq{"result": f.Result})
+	}
+	if f.Since != nil {
+		builder = builder.Where(sq.GtOrEq{"occurred_at": f.Since.UTC()})
+	}
+	if f.Until != nil {
+		builder = builder.Where(sq.LtOrEq{"occurred_at": f.Until.UTC()})
+	}
+	if f.BeforeAt != nil && f.BeforeID != "" {
+		builder = builder.Where(sq.Expr("(occurred_at, id) < (?, ?)", f.BeforeAt.UTC(), f.BeforeID))
+	}
+	builder = builder.OrderBy("occurred_at DESC, id DESC").Limit(uint64(limit + 1))
+	query, args, err := builder.ToSql()
+	if err != nil {
+		return posts.AuditPage{}, dbError(err)
+	}
+	rows, err := r.Pool.Query(ctx, query, args...)
+	if err != nil {
+		return posts.AuditPage{}, dbError(err)
+	}
+	defer rows.Close()
+	out := posts.AuditPage{Records: []posts.Audit{}}
+	for rows.Next() {
+		var a posts.Audit
+		if err := rows.Scan(&a.ID, &a.Actor.Issuer, &a.Actor.Subject, &a.School, &a.ObjectID, &a.Action, &a.Result, &a.Revision, &a.At); err != nil {
+			return posts.AuditPage{}, dbError(err)
+		}
+		a.At = a.At.UTC()
+		out.Records = append(out.Records, a)
+	}
+	if err := rows.Err(); err != nil {
+		return posts.AuditPage{}, dbError(err)
+	}
+	if len(out.Records) > limit {
+		out.Records = out.Records[:limit]
+		out.HasMore = true
+	}
+	return out, nil
 }
 
 // CheckRuntime verifies that the current database connection is a least-privilege

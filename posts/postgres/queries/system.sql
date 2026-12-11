@@ -19,6 +19,16 @@ INSERT INTO community_posts.audit_logs (
 -- name: CallPruneDeliveredOutbox :one
 SELECT community_posts.prune_delivered_outbox($1::timestamptz, $2::integer)::bigint;
 
+-- name: PruneExpiredReceipts :execrows
+DELETE FROM community_posts.idempotency_receipts AS target
+WHERE target.ctid IN (
+    SELECT ir.ctid
+    FROM community_posts.idempotency_receipts AS ir
+    WHERE ir.created_at < $1
+    ORDER BY ir.created_at ASC
+    LIMIT $2
+);
+
 -- name: CheckRuntimeUnsafe :one
 SELECT (
     rolsuper OR rolcreaterole OR rolcreatedb OR rolbypassrls
@@ -31,6 +41,21 @@ SELECT (
     OR has_table_privilege(current_user, 'community_posts.audit_logs', 'TRUNCATE')
     OR has_table_privilege(current_user, 'community_posts.outbox_events', 'DELETE')
     OR has_table_privilege(current_user, 'community_posts.outbox_events', 'TRUNCATE')
+    OR (
+        to_regnamespace('community_chat') IS NOT NULL
+        AND (
+            has_schema_privilege(current_user, 'community_chat', 'CREATE')
+            OR (to_regclass('community_chat.audit') IS NOT NULL AND (
+                has_table_privilege(current_user, 'community_chat.audit', 'UPDATE')
+                OR has_table_privilege(current_user, 'community_chat.audit', 'DELETE')
+                OR has_table_privilege(current_user, 'community_chat.audit', 'TRUNCATE')
+            ))
+            OR (to_regclass('community_chat.outbox_events') IS NOT NULL AND (
+                has_table_privilege(current_user, 'community_chat.outbox_events', 'DELETE')
+                OR has_table_privilege(current_user, 'community_chat.outbox_events', 'TRUNCATE')
+            ))
+        )
+    )
     OR EXISTS (
         SELECT 1 FROM pg_catalog.pg_namespace
         WHERE nspname NOT IN ('community_posts', 'community_chat', 'public', 'information_schema')

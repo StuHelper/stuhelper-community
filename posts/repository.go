@@ -120,6 +120,43 @@ const (
 	Collect Reaction = "collect"
 )
 
+type ReactionState struct {
+	Liked     bool
+	Collected bool
+}
+
+type RetiredMedia struct {
+	ObjectID        string
+	School          string
+	Kind            community.Kind
+	Revision        int64
+	RetiredRevision int64
+	RetiredImages   []string
+}
+
+type ClosureResult struct {
+	AlreadyProcessed bool
+	Retired          []RetiredMedia
+}
+
+type AuditFilter struct {
+	Schools  []string
+	ObjectID string
+	Actor    string
+	Action   string
+	Result   string
+	Since    *time.Time
+	Until    *time.Time
+	BeforeAt *time.Time
+	BeforeID string
+	Limit    int
+}
+
+type AuditPage struct {
+	Records []Audit
+	HasMore bool
+}
+
 type Audit struct {
 	ID                               string
 	Actor                            community.Principal
@@ -154,9 +191,12 @@ type Repository interface {
 	SchoolRevision(ctx context.Context, schoolID string) (string, error)
 	CommentsRevision(ctx context.Context, schoolID, postID string) (string, error)
 	BoyaCoursesRevision(ctx context.Context, schoolID string) (string, error)
+	PublishedBoyaCourseRevision(ctx context.Context, schoolID, courseID string) (string, error)
 	BoyaMaterialsRevision(ctx context.Context, schoolID, courseID string) (string, error)
 	RelayOutbox(ctx context.Context, limit int, deliver func(context.Context, Event) error) (int, error)
 	PruneDeliveredOutbox(ctx context.Context, before time.Time, limit int) (int64, error)
+	PruneExpiredReceipts(ctx context.Context, before time.Time, limit int) (int64, error)
+	ReadAudit(ctx context.Context, filter AuditFilter) (AuditPage, error)
 }
 
 type Tx interface {
@@ -167,6 +207,9 @@ type Tx interface {
 	AdjustComments(school, post string, delta int) error
 	SetReaction(Entry, community.Principal, Reaction, bool) (count int, changed bool, err error)
 	ReactionState(Entry, community.Principal) (liked, collected bool, err error)
+	ViewerReactions(school string, postIDs []string, actor community.Principal) (map[string]ReactionState, error)
+	CountActiveBoyaMaterialsByOwner(school, courseID string, owner community.Principal) (int64, error)
+	CloseOwner(closureID string, owner, replacement community.Principal, at time.Time) (ClosureResult, error)
 
 	Course(school, id string, lock bool) (Course, error)
 	PublicCourse(school, id string) (Course, error)

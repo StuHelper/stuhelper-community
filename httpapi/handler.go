@@ -19,8 +19,8 @@ import (
 )
 
 var (
-	ErrUnauthenticated = errors.New("unauthenticated")
-	ErrForbidden       = errors.New("forbidden")
+	ErrUnauthenticated = community.ErrUnauthenticated
+	ErrForbidden       = community.ErrForbidden
 )
 
 // SchoolOverview aggregates per-school community counts for conditional read endpoints.
@@ -120,6 +120,11 @@ func (h *Handler) handleSchoolSummary(w http.ResponseWriter, r *http.Request) {
 	// Live authentication and per-capability school authorization MUST run before any cache or ETag check.
 	principal, err := h.Authorizer.Authenticate(r)
 	if err != nil {
+		status, code, detail := classifyAuthError(err)
+		writeError(w, r, status, code, detail)
+		return
+	}
+	if principal.Issuer == "" || principal.Subject == "" {
 		writeError(w, r, http.StatusUnauthorized, "unauthenticated", "authentication required")
 		return
 	}

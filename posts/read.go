@@ -6,11 +6,17 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"time"
 
 	"github.com/StuHelper/stuhelper-community"
 	"github.com/StuHelper/stuhelper-community/sdk"
 	"github.com/StuHelper/stuhelper-platform/transport"
+)
+
+const (
+	anonymousDisplayName = "匿名用户"
+	fallbackDisplayName  = "校园用户"
 )
 
 type pageCursor struct {
@@ -51,22 +57,87 @@ func pageLimit(in *int, lim community.Limits) (int, error) {
 	return *in, nil
 }
 
-func (s *Service) authorView(ctx context.Context, actor community.Principal, e Entry) (sdk.Author, error) {
+// resolveAuthors batches and deduplicates author profile lookups outside database transactions.
+// Closed or missing profiles degrade safely to fallback metadata while transient outages still return errors.
+func (s *Service) resolveAuthors(ctx context.Context, entries []Entry) (map[community.Principal]community.AuthorProfile, error) {
+	out := make(map[community.Principal]community.AuthorProfile)
+	seen := make(map[community.Principal]struct{})
+	owners := make([]community.Principal, 0, len(entries))
+	for _, e := range entries {
+		if e.Anonymous {
+			continue
+		}
+		if _, ok := seen[e.Owner]; ok {
+			continue
+		}
+		seen[e.Owner] = struct{}{}
+		owners = append(owners, e.Owner)
+	}
+	if len(owners) == 0 {
+		return out, nil
+	}
+	if batch, ok := s.host.Profiles.(community.BatchProfilePort); ok {
+		resolved, err := batch.PublicAuthors(ctx, owners)
+		if err != nil {
+			return nil, err
+		}
+		for _, owner := range owners {
+			prof, exists := resolved[owner]
+			if !exists {
+				prof = community.AuthorProfile{Missing: true}
+			}
+			out[owner] = prof
+		}
+		return out, nil
+	}
+	for _, owner := range owners {
+		name, err := s.host.Profiles.PublicAuthor(ctx, owner)
+		if err != nil {
+			if errors.Is(err, community.ErrNotFound) {
+				out[owner] = community.AuthorProfile{Missing: true}
+				continue
+			}
+			return nil, err
+		}
+		if !validText(name, 1, 128) {
+			out[owner] = community.AuthorProfile{Missing: true}
+			continue
+		}
+		out[owner] = community.AuthorProfile{DisplayName: name}
+	}
+	return out, nil
+}
+
+func buildAuthorView(actor community.Principal, e Entry, resolved map[community.Principal]community.AuthorProfile) sdk.Author {
 	out := sdk.Author{Anonymous: e.Anonymous, IsViewer: actor == e.Owner}
 	if e.Anonymous {
 		out.DisplayId = new("anonymous-" + e.ID)
-		out.DisplayName = "匿名用户"
-		return out, nil
+		out.DisplayName = anonymousDisplayName
+		return out
 	}
-	name, err := s.host.Profiles.PublicAuthor(ctx, e.Owner)
+	prof := resolved[e.Owner]
+	if prof.Closed {
+		return sdk.Author{
+			Anonymous:   true,
+			IsViewer:    false,
+			DisplayId:   new("anonymous-" + e.ID),
+			DisplayName: anonymousDisplayName,
+		}
+	}
+	if prof.Missing || !validText(prof.DisplayName, 1, 128) {
+		out.DisplayName = fallbackDisplayName
+		return out
+	}
+	out.DisplayName = prof.DisplayName
+	return out
+}
+
+func (s *Service) authorView(ctx context.Context, actor community.Principal, e Entry) (sdk.Author, error) {
+	resolved, err := s.resolveAuthors(ctx, []Entry{e})
 	if err != nil {
-		return out, err
+		return sdk.Author{}, err
 	}
-	if !validText(name, 1, 128) {
-		return out, community.ErrUnavailable
-	}
-	out.DisplayName = name
-	return out, nil
+	return buildAuthorView(actor, e, resolved), nil
 }
 
 func (s *Service) imageView(ctx context.Context, actor community.Principal, e Entry) ([]string, error) {
@@ -77,32 +148,61 @@ func (s *Service) imageView(ctx context.Context, actor community.Principal, e En
 	return listOrEmpty(images), err
 }
 
-func (s *Service) postView(ctx context.Context, tx Tx, actor community.Principal, e Entry) (sdk.Post, error) {
+func (s *Service) resolveExternalTargetVisibility(ctx context.Context, actor community.Principal, school string, entries []Entry) (map[sdk.LinkedTarget]bool, error) {
+	out := make(map[sdk.LinkedTarget]bool)
+	for _, e := range entries {
+		for _, ref := range e.TargetReferences() {
+			if ref.Kind == sdk.LinkedTargetKindBoyaCourse {
+				continue
+			}
+			if _, ok := out[ref]; ok {
+				continue
+			}
+			visible, err := s.host.References.Visible(ctx, actor, school, ref)
+			if err != nil {
+				return nil, err
+			}
+			out[ref] = visible
+		}
+	}
+	return out, nil
+}
+
+func (s *Service) projectPost(
+	ctx context.Context,
+	actor community.Principal,
+	e Entry,
+	localVisible bool,
+	extVisible map[sdk.LinkedTarget]bool,
+	authors map[community.Principal]community.AuthorProfile,
+	reaction ReactionState,
+) (sdk.Post, error) {
 	out := sdk.Post{Id: e.ID, SchoolId: e.School, Zone: e.Zone, Channel: e.Channel, State: e.State, Revision: e.Revision, CreatedAt: e.CreatedAt, UpdatedAt: e.UpdatedAt}
-	visible, err := s.targetsVisible(ctx, tx, actor, e)
-	if err != nil {
-		return out, err
+	visible := localVisible
+	if visible {
+		for _, ref := range e.TargetReferences() {
+			if ref.Kind == sdk.LinkedTargetKindBoyaCourse {
+				continue
+			}
+			if !extVisible[ref] {
+				visible = false
+				break
+			}
+		}
 	}
 	if !visible {
 		out.UnavailableReason = new(sdk.LinkedTargetUnavailable)
 		return out, nil
 	}
-	author, err := s.authorView(ctx, actor, e)
-	if err != nil {
-		return out, err
-	}
+	author := buildAuthorView(actor, e, authors)
 	images, err := s.imageView(ctx, actor, e)
-	if err != nil {
-		return out, err
-	}
-	liked, collected, err := tx.ReactionState(e, actor)
 	if err != nil {
 		return out, err
 	}
 	out.Title, out.Body, out.Tags, out.Images = &e.Title, &e.Body, &e.Tags, &images
 	out.Author, out.Anonymous, out.LinkedTarget = &author, &e.Anonymous, e.Target
 	out.LikeCount, out.CollectCount, out.CommentCount = &e.LikeCount, &e.CollectCount, &e.CommentCount
-	out.Liked, out.Collected = &liked, &collected
+	out.Liked, out.Collected = &reaction.Liked, &reaction.Collected
 	if e.Aid != nil {
 		aid := sdk.MutualAid(*e.Aid)
 		if e.State != sdk.StatePublished {
@@ -121,117 +221,223 @@ func (s *Service) GetPost(ctx context.Context, actor community.Principal, school
 	if !validID(id) {
 		return out, community.ErrInput
 	}
+	var e Entry
+	var localVisible bool
+	var reaction ReactionState
 	err := s.repo.Transaction(ctx, func(tx Tx) error {
-		e, err := tx.Entry(community.Post, school, id, false)
+		var err error
+		e, err = tx.Entry(community.Post, school, id, false)
 		if err != nil {
 			return err
 		}
-		visible, err := s.canView(ctx, actor, e)
+		localVisible, err = s.localTargetsVisible(tx, school, e.TargetReferences())
 		if err != nil {
 			return err
 		}
-		if !visible {
-			return community.ErrNotFound
+		liked, collected, err := tx.ReactionState(e, actor)
+		if err != nil {
+			return err
 		}
-		out, err = s.postView(ctx, tx, actor, e)
-		return err
+		reaction = ReactionState{Liked: liked, Collected: collected}
+		return nil
 	})
-	return out, err
-}
-
-func listEntries[T any](ctx context.Context, s *Service, actor community.Principal, kind community.Kind, filter PageFilter, cursor *string, limit *int,
-	parentCheck func(Tx) error, project func(Tx, Entry) (T, bool, error),
-) (out []T, next *string, err error) {
-	out = []T{}
-	if err := s.authorize(ctx, actor, filter.School, community.Read); err != nil {
-		return out, nil, err
-	}
-	lim, err := s.limits(ctx, filter.School)
 	if err != nil {
-		return out, nil, err
+		return out, err
 	}
-	scopedCursor, err := parseCursor(value(cursor), struct {
-		Kind   community.Kind
-		Filter PageFilter
-	}{kind, filter})
+	visible, err := s.canView(ctx, actor, e)
 	if err != nil {
-		return out, nil, err
+		return out, err
 	}
-	size, err := pageLimit(limit, lim)
+	if !visible {
+		return out, community.ErrNotFound
+	}
+	extVisible, err := s.resolveExternalTargetVisibility(ctx, actor, school, []Entry{e})
 	if err != nil {
-		return out, nil, err
+		return out, err
 	}
-	filter.Before, filter.BeforeID, filter.Limit = value(scopedCursor.At), scopedCursor.ID, size+1
-	filter.Actor = actor
-	filter.Moderator, err = s.moderator(ctx, actor, filter.School)
+	authors, err := s.resolveAuthors(ctx, []Entry{e})
 	if err != nil {
-		return out, nil, err
+		return out, err
 	}
-	err = s.repo.Transaction(ctx, func(tx Tx) error {
-		if parentCheck != nil {
-			if err := parentCheck(tx); err != nil {
-				return err
-			}
-		}
-		var lastVisible Entry
-		for {
-			entries, err := tx.ListEntries(kind, filter)
-			if err != nil {
-				return err
-			}
-			for _, e := range entries {
-				item, visible, err := project(tx, e)
-				if err != nil {
-					return err
-				}
-				if !visible {
-					continue
-				}
-				if len(out) == size {
-					next = scopedCursor.next(&lastVisible.CreatedAt, lastVisible.ID)
-					return nil
-				}
-				out = append(out, item)
-				lastVisible = e
-			}
-			if len(entries) < filter.Limit {
-				return nil
-			}
-			after := entries[len(entries)-1]
-			filter.Before, filter.BeforeID = after.CreatedAt, after.ID
-		}
-	})
-	return out, next, err
+	return s.projectPost(ctx, actor, e, localVisible, extVisible, authors, reaction)
 }
 
 func (s *Service) ListPosts(ctx context.Context, actor community.Principal, p sdk.ListPostsParams) (sdk.PostPage, error) {
+	out := sdk.PostPage{Items: []sdk.Post{}}
+	if err := s.authorize(ctx, actor, p.SchoolId, community.Read); err != nil {
+		return out, err
+	}
 	f := PageFilter{School: p.SchoolId, Zone: value(p.Zone), Channel: value(p.Channel), Status: value(p.Status), Tag: value(p.Tag), Q: value(p.Q)}
 	if (p.Zone != nil && !f.Zone.Valid()) || (p.Channel != nil && !f.Channel.Valid()) ||
 		(p.Zone != nil && p.Channel != nil && !validPair(f.Zone, f.Channel)) || (p.Status != nil && !f.Status.Valid()) ||
 		(p.Tag != nil && !validTag(*p.Tag)) || (p.Q != nil && !validText(f.Q, 1, 120)) {
-		return sdk.PostPage{}, community.ErrInput
+		return out, community.ErrInput
 	}
-	items, next, err := listEntries(ctx, s, actor, community.Post, f, p.Cursor, p.Limit, nil, func(tx Tx, e Entry) (sdk.Post, bool, error) {
-		out, err := s.postView(ctx, tx, actor, e)
-		contentFilter := f.Q != "" || f.Tag != "" || f.Status != ""
-		return out, !contentFilter || out.UnavailableReason == nil, err
-	})
-	return sdk.PostPage{Items: items, NextCursor: next}, err
+	lim, err := s.limits(ctx, f.School)
+	if err != nil {
+		return out, err
+	}
+	scopedCursor, err := parseCursor(value(p.Cursor), struct {
+		Kind   community.Kind
+		Filter PageFilter
+	}{community.Post, f})
+	if err != nil {
+		return out, err
+	}
+	size, err := pageLimit(p.Limit, lim)
+	if err != nil {
+		return out, err
+	}
+	f.Before, f.BeforeID, f.Limit = value(scopedCursor.At), scopedCursor.ID, size+1
+	f.Actor = actor
+	f.Moderator, err = s.moderator(ctx, actor, f.School)
+	if err != nil {
+		return out, err
+	}
+	contentFilter := f.Q != "" || f.Tag != "" || f.Status != ""
+	var lastVisible Entry
+	for {
+		var entries []Entry
+		localVis := make([]bool, 0)
+		var reactions map[string]ReactionState
+		if err := s.repo.Transaction(ctx, func(tx Tx) error {
+			var err error
+			entries, err = tx.ListEntries(community.Post, f)
+			if err != nil {
+				return err
+			}
+			if len(entries) == 0 {
+				return nil
+			}
+			postIDs := make([]string, len(entries))
+			localVis = make([]bool, len(entries))
+			for i, e := range entries {
+				postIDs[i] = e.ID
+				ok, err := s.localTargetsVisible(tx, f.School, e.TargetReferences())
+				if err != nil {
+					return err
+				}
+				localVis[i] = ok
+			}
+			reactions, err = tx.ViewerReactions(f.School, postIDs, actor)
+			return err
+		}); err != nil {
+			return out, err
+		}
+		if len(entries) == 0 {
+			return out, nil
+		}
+		extVis, err := s.resolveExternalTargetVisibility(ctx, actor, f.School, entries)
+		if err != nil {
+			return out, err
+		}
+		authors, err := s.resolveAuthors(ctx, entries)
+		if err != nil {
+			return out, err
+		}
+		for i, e := range entries {
+			item, err := s.projectPost(ctx, actor, e, localVis[i], extVis, authors, reactions[e.ID])
+			if err != nil {
+				return out, err
+			}
+			if contentFilter && item.UnavailableReason != nil {
+				continue
+			}
+			if len(out.Items) == size {
+				out.NextCursor = scopedCursor.next(&lastVisible.CreatedAt, lastVisible.ID)
+				return out, nil
+			}
+			out.Items = append(out.Items, item)
+			lastVisible = e
+		}
+		if len(entries) < f.Limit {
+			return out, nil
+		}
+		after := entries[len(entries)-1]
+		f.Before, f.BeforeID = after.CreatedAt, after.ID
+	}
 }
 
 func (s *Service) ListComments(ctx context.Context, actor community.Principal, id string, p sdk.ListCommentsParams) (sdk.CommentPage, error) {
-	if !validID(id) {
-		return sdk.CommentPage{}, community.ErrInput
+	out := sdk.CommentPage{Items: []sdk.Comment{}}
+	if err := s.authorize(ctx, actor, p.SchoolId, community.Read); err != nil {
+		return out, err
 	}
-	items, next, err := listEntries(ctx, s, actor, community.Comment, PageFilter{School: p.SchoolId, ParentID: id}, p.Cursor, p.Limit,
-		func(tx Tx) error {
-			_, err := s.publishedParent(ctx, tx, actor, p.SchoolId, id, false)
+	if !validID(id) {
+		return out, community.ErrInput
+	}
+	lim, err := s.limits(ctx, p.SchoolId)
+	if err != nil {
+		return out, err
+	}
+	f := PageFilter{School: p.SchoolId, ParentID: id}
+	scopedCursor, err := parseCursor(value(p.Cursor), struct {
+		Kind   community.Kind
+		Filter PageFilter
+	}{community.Comment, f})
+	if err != nil {
+		return out, err
+	}
+	size, err := pageLimit(p.Limit, lim)
+	if err != nil {
+		return out, err
+	}
+	f.Before, f.BeforeID, f.Limit = value(scopedCursor.At), scopedCursor.ID, size+1
+	f.Actor = actor
+	f.Moderator, err = s.moderator(ctx, actor, f.School)
+	if err != nil {
+		return out, err
+	}
+	var parent Entry
+	var entries []Entry
+	if err := s.repo.Transaction(ctx, func(tx Tx) error {
+		var err error
+		parent, err = tx.Entry(community.Post, p.SchoolId, id, false)
+		if err != nil {
 			return err
-		}, func(_ Tx, e Entry) (sdk.Comment, bool, error) {
-			a, err := s.authorView(ctx, actor, e)
-			return sdk.Comment{Id: e.ID, PostId: e.ParentID, SchoolId: e.School, Body: e.Body, Anonymous: e.Anonymous, Author: a, State: e.State, Revision: e.Revision, CreatedAt: e.CreatedAt}, true, err
+		}
+		if parent.State != sdk.StatePublished {
+			return community.ErrNotFound
+		}
+		ok, err := s.localTargetsVisible(tx, p.SchoolId, parent.TargetReferences())
+		if err != nil {
+			return err
+		}
+		if !ok {
+			return community.ErrNotFound
+		}
+		entries, err = tx.ListEntries(community.Comment, f)
+		return err
+	}); err != nil {
+		return out, err
+	}
+	extOK, err := s.externalTargetsVisible(ctx, actor, p.SchoolId, parent.TargetReferences())
+	if err != nil {
+		return out, err
+	}
+	if !extOK {
+		return out, community.ErrNotFound
+	}
+	if len(entries) > size {
+		last := entries[size-1]
+		out.NextCursor = scopedCursor.next(&last.CreatedAt, last.ID)
+		entries = entries[:size]
+	}
+	authors, err := s.resolveAuthors(ctx, entries)
+	if err != nil {
+		return out, err
+	}
+	for _, e := range entries {
+		a := buildAuthorView(actor, e, authors)
+		// Strictly require matching anonymity to prevent leaking an anonymous author's identity.
+		isPostAuthor := e.Owner == parent.Owner && e.Anonymous == parent.Anonymous
+		out.Items = append(out.Items, sdk.Comment{
+			Id: e.ID, PostId: e.ParentID, SchoolId: e.School, Body: e.Body,
+			Anonymous: e.Anonymous, Author: a, IsPostAuthor: new(isPostAuthor),
+			State: e.State, Revision: e.Revision, CreatedAt: e.CreatedAt,
 		})
-	return sdk.CommentPage{Items: items, NextCursor: next}, err
+	}
+	return out, nil
 }
 
 func encodeConditionalPayload(v any) (transport.EncodedPayload, error) {
@@ -286,7 +492,7 @@ func (s *Service) ListBoyaMaterialsEncoded(ctx context.Context, actor community.
 	return encodeConditionalPayload(page)
 }
 
-// BoyaCoursesRevision returns a lightweight DB revision stamp covering Boya courses
+// BoyaCoursesRevision returns a lightweight DB revision stamp covering published Boya courses
 // and attendance materials in schoolID for zero-query 304 short-circuiting.
 func (s *Service) BoyaCoursesRevision(ctx context.Context, schoolID string) (string, error) {
 	if !validID(schoolID) {
@@ -295,8 +501,20 @@ func (s *Service) BoyaCoursesRevision(ctx context.Context, schoolID string) (str
 	return s.repo.BoyaCoursesRevision(ctx, schoolID)
 }
 
-// MaxBoyaQRImageBytes resolves the configured maximum QR image upload size for schoolID.
+// PublishedBoyaCourseRevision validates courseID and returns a single-course revision stamp.
+// Unpublished or missing courses return ErrNotFound before any 304 comparison.
+func (s *Service) PublishedBoyaCourseRevision(ctx context.Context, schoolID, courseID string) (string, error) {
+	if !validID(schoolID) || !validID(courseID) {
+		return "", community.ErrInput
+	}
+	return s.repo.PublishedBoyaCourseRevision(ctx, schoolID, courseID)
+}
+
+// MaxBoyaQRImageBytes returns the dynamically configured QR decode byte cap for schoolID.
 func (s *Service) MaxBoyaQRImageBytes(ctx context.Context, schoolID string) (int, error) {
+	if !validID(schoolID) {
+		return 0, community.ErrInput
+	}
 	lim, err := s.limits(ctx, schoolID)
 	if err != nil {
 		return 0, err

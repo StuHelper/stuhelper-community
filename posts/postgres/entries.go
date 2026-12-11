@@ -2,6 +2,7 @@ package postgres
 
 import (
 	"encoding/json"
+	"time"
 
 	sq "github.com/Masterminds/squirrel"
 	"github.com/StuHelper/stuhelper-community"
@@ -617,4 +618,146 @@ func (t *transaction) ReactionState(e posts.Entry, p community.Principal) (bool,
 		return false, false, dbError(err)
 	}
 	return row.Liked, row.Collected, nil
+}
+
+func (t *transaction) ViewerReactions(school string, postIDs []string, p community.Principal) (map[string]posts.ReactionState, error) {
+	out := make(map[string]posts.ReactionState, len(postIDs))
+	if len(postIDs) == 0 {
+		return out, nil
+	}
+	rows, err := t.q.ListViewerReactionsByPosts(t.ctx, db.ListViewerReactionsByPostsParams{
+		SchoolID:     school,
+		Column2:      postIDs,
+		ActorIssuer:  p.Issuer,
+		ActorSubject: p.Subject,
+	})
+	if err != nil {
+		return nil, dbError(err)
+	}
+	for _, r := range rows {
+		out[r.PostID] = posts.ReactionState{Liked: r.Liked, Collected: r.Collected}
+	}
+	return out, nil
+}
+
+func (t *transaction) CountActiveBoyaMaterialsByOwner(school, courseID string, owner community.Principal) (int64, error) {
+	n, err := t.q.CountActiveBoyaMaterialsByOwner(t.ctx, db.CountActiveBoyaMaterialsByOwnerParams{
+		SchoolID:      school,
+		BoyaCourseID:  courseID,
+		AuthorIssuer:  owner.Issuer,
+		AuthorSubject: owner.Subject,
+	})
+	if err != nil {
+		return 0, dbError(err)
+	}
+	return n, nil
+}
+
+func (t *transaction) CloseOwner(closureID string, owner, replacement community.Principal, at time.Time) (posts.ClosureResult, error) {
+	inserted, err := t.q.InsertClosedOwner(t.ctx, db.InsertClosedOwnerParams{
+		ClosureID:    closureID,
+		OwnerIssuer:  owner.Issuer,
+		OwnerSubject: owner.Subject,
+		ClosedAt:     tsParam(at),
+	})
+	if err != nil {
+		return posts.ClosureResult{}, dbError(err)
+	}
+	if inserted == 0 {
+		return posts.ClosureResult{AlreadyProcessed: true}, nil
+	}
+
+	var result posts.ClosureResult
+	ownerPosts, err := t.q.ListOwnerPostsForClosure(t.ctx, db.ListOwnerPostsForClosureParams{
+		AuthorIssuer:  owner.Issuer,
+		AuthorSubject: owner.Subject,
+	})
+	if err != nil {
+		return posts.ClosureResult{}, dbError(err)
+	}
+	for _, p := range ownerPosts {
+		t.markMutated(p.SchoolID)
+		if len(p.Images) > 0 && p.State != string(sdk.StateDeleted) {
+			imgs := append([]string(nil), p.Images...)
+			result.Retired = append(result.Retired, posts.RetiredMedia{
+				ObjectID:        p.ID,
+				School:          p.SchoolID,
+				Kind:            community.Post,
+				Revision:        p.Revision + 1,
+				RetiredRevision: p.MediaRevision,
+				RetiredImages:   imgs,
+			})
+		}
+	}
+
+	ownerMaterials, err := t.q.ListOwnerBoyaMaterialsForClosure(t.ctx, db.ListOwnerBoyaMaterialsForClosureParams{
+		AuthorIssuer:  owner.Issuer,
+		AuthorSubject: owner.Subject,
+	})
+	if err != nil {
+		return posts.ClosureResult{}, dbError(err)
+	}
+	for _, m := range ownerMaterials {
+		t.markMutated(m.SchoolID)
+		if len(m.Images) > 0 && m.State != string(sdk.StateDeleted) {
+			imgs := append([]string(nil), m.Images...)
+			result.Retired = append(result.Retired, posts.RetiredMedia{
+				ObjectID:        m.ID,
+				School:          m.SchoolID,
+				Kind:            community.BoyaMaterial,
+				Revision:        m.Revision + 1,
+				RetiredRevision: m.MediaRevision,
+				RetiredImages:   imgs,
+			})
+			if m.State == string(sdk.StatePublished) && m.BoyaCourseID != "" {
+				if err := t.AdjustCourse(m.SchoolID, m.BoyaCourseID, 0, -len(m.Images)); err != nil {
+					return posts.ClosureResult{}, err
+				}
+			}
+		}
+	}
+
+	ts := tsParam(at)
+	if err := t.q.AnonymizeOwnerPosts(t.ctx, db.AnonymizeOwnerPostsParams{
+		AuthorIssuer:    owner.Issuer,
+		AuthorSubject:   owner.Subject,
+		AuthorIssuer_2:  replacement.Issuer,
+		AuthorSubject_2: replacement.Subject,
+		UpdatedAt:       ts,
+	}); err != nil {
+		return posts.ClosureResult{}, dbError(err)
+	}
+	if err := t.q.AnonymizeOwnerComments(t.ctx, db.AnonymizeOwnerCommentsParams{
+		AuthorIssuer:    owner.Issuer,
+		AuthorSubject:   owner.Subject,
+		AuthorIssuer_2:  replacement.Issuer,
+		AuthorSubject_2: replacement.Subject,
+		UpdatedAt:       ts,
+	}); err != nil {
+		return posts.ClosureResult{}, dbError(err)
+	}
+	if err := t.q.AnonymizeOwnerBoyaMaterials(t.ctx, db.AnonymizeOwnerBoyaMaterialsParams{
+		AuthorIssuer:    owner.Issuer,
+		AuthorSubject:   owner.Subject,
+		AuthorIssuer_2:  replacement.Issuer,
+		AuthorSubject_2: replacement.Subject,
+		UpdatedAt:       ts,
+	}); err != nil {
+		return posts.ClosureResult{}, dbError(err)
+	}
+	if err := t.q.AnonymizeOwnerReactions(t.ctx, db.AnonymizeOwnerReactionsParams{
+		ActorIssuer:    owner.Issuer,
+		ActorSubject:   owner.Subject,
+		ActorIssuer_2:  replacement.Issuer,
+		ActorSubject_2: replacement.Subject,
+	}); err != nil {
+		return posts.ClosureResult{}, dbError(err)
+	}
+	if err := t.q.DeleteOwnerReceipts(t.ctx, db.DeleteOwnerReceiptsParams{
+		ActorIssuer:  owner.Issuer,
+		ActorSubject: owner.Subject,
+	}); err != nil {
+		return posts.ClosureResult{}, dbError(err)
+	}
+	return result, nil
 }

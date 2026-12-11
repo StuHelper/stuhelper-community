@@ -101,6 +101,25 @@ func (d *boyaDocument) clean(parent, source *html.Node) {
 	}
 }
 
+func isBlockElement(name string) bool {
+	switch name {
+	case "p", "ul", "ol", "li", "blockquote", "h3", "h4", "table", "thead", "tbody", "tr":
+		return true
+	}
+	return false
+}
+
+func isInlineOrParagraphParent(parent *html.Node) bool {
+	if parent == nil {
+		return false
+	}
+	switch parent.Data {
+	case "p", "a", "strong", "b", "em", "i", "u", "h3", "h4":
+		return true
+	}
+	return false
+}
+
 func (d *boyaDocument) cleanElement(parent, source *html.Node) {
 	name := source.Data
 	switch name {
@@ -137,6 +156,11 @@ func (d *boyaDocument) cleanElement(parent, source *html.Node) {
 		if len(d.images) < 20 && !slices.Contains(d.images, src) {
 			d.images = append(d.images, src)
 		}
+	}
+	if keep && isBlockElement(name) && isInlineOrParagraphParent(parent) {
+		// Prevent invalid block nesting inside <p> or inline tags (e.g. <p><h3>...</h3></p>).
+		keep = false
+		paragraph = true
 	}
 	if paragraph {
 		d.text.WriteByte('\n')
@@ -185,10 +209,15 @@ func boyaURL(raw string, image bool) string {
 		if strings.EqualFold(path.Base(u.Path), "spacer.gif") || strings.EqualFold(path.Base(u.Query().Get("file")), "spacer.gif") {
 			return ""
 		}
-		if strings.EqualFold(u.Hostname(), boyaImageHost) && u.Scheme == "http" {
-			u.Scheme = "https"
-			if u.Port() == "80" {
-				u.Host = boyaImageHost
+		host := strings.ToLower(u.Hostname())
+		if u.Scheme == "http" {
+			if host == boyaImageHost || strings.HasSuffix(host, ".buaa.edu.cn") {
+				u.Scheme = "https"
+				if u.Port() == "80" {
+					u.Host = host
+				}
+			} else {
+				return ""
 			}
 		}
 	}

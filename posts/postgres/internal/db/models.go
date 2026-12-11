@@ -8,16 +8,6 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
-type CommunityPostsAudit struct {
-	ID        int64
-	Actor     string
-	Action    string
-	Target    string
-	SchoolID  string
-	Payload   []byte
-	CreatedAt pgtype.Timestamptz
-}
-
 type CommunityPostsAuditLog struct {
 	ID           string
 	ActorIssuer  string
@@ -90,6 +80,13 @@ type CommunityPostsBoyaMaterial struct {
 	CheckInImage      string
 	CheckOutQrPayload string
 	CheckOutImage     string
+}
+
+type CommunityPostsClosedOwner struct {
+	ClosureID    string
+	OwnerIssuer  string
+	OwnerSubject string
+	ClosedAt     pgtype.Timestamptz
 }
 
 type CommunityPostsComment struct {

@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"net/http"
 	"regexp"
 	"strings"
 	"time"
@@ -70,6 +71,9 @@ func (s *Service) limits(ctx context.Context, school string) (community.Limits, 
 	}
 	if configured.MaxBoyaMaterialTags > 0 {
 		base.MaxBoyaMaterialTags = configured.MaxBoyaMaterialTags
+	}
+	if configured.MaxBoyaMaterialsPerUserPerCourse > 0 {
+		base.MaxBoyaMaterialsPerUserPerCourse = configured.MaxBoyaMaterialsPerUserPerCourse
 	}
 	if configured.DefaultPageLimit > 0 {
 		base.DefaultPageLimit = configured.DefaultPageLimit
@@ -148,6 +152,30 @@ func (s *Service) authorize(ctx context.Context, actor community.Principal, scho
 
 func (s *Service) AuthorizeRead(ctx context.Context, actor community.Principal, school string) error {
 	return s.authorize(ctx, actor, school, community.Read)
+}
+
+func (s *Service) AuthorizeWrite(ctx context.Context, actor community.Principal, school string) error {
+	return s.authorize(ctx, actor, school, community.Write)
+}
+
+func (s *Service) AllowActor(actor community.Principal, action string) error {
+	if s.host.Limiter != nil && !s.host.Limiter.Allow(actor, action) {
+		return community.ErrRateLimited
+	}
+	return nil
+}
+
+func (s *Service) ServeCommunityMedia(w http.ResponseWriter, r *http.Request, actor community.Principal, refID string) error {
+	if !validID(refID) {
+		return community.ErrInput
+	}
+	if err := s.AllowActor(actor, "media"); err != nil {
+		return err
+	}
+	if s.host.MediaDelivery == nil {
+		return community.ErrUnavailable
+	}
+	return s.host.MediaDelivery.ServeCommunityMedia(w, r, actor, refID)
 }
 
 func (s *Service) moderator(ctx context.Context, actor community.Principal, school string) (bool, error) {
@@ -238,7 +266,33 @@ func digest(input any) (string, error) {
 	return hex.EncodeToString(sum[:]), nil
 }
 
-func mutate[T any](ctx context.Context, s *Service, key ReceiptKey, action, id string, input any, apply func(Tx) (T, error)) (T, error) {
+func lookupReceipt[T any](ctx context.Context, s *Service, key ReceiptKey, hash string) (T, bool, error) {
+	var out T
+	var found bool
+	err := s.repo.Transaction(ctx, func(tx Tx) error {
+		saved, payload, err := tx.Receipt(key)
+		switch {
+		case err == nil:
+			if saved != hash {
+				return community.ErrConflict
+			}
+			if err := json.Unmarshal(payload, &out); err != nil {
+				return community.ErrUnavailable
+			}
+			found = true
+			return nil
+		case errors.Is(err, community.ErrNotFound):
+			return nil
+		default:
+			return err
+		}
+	})
+	return out, found, err
+}
+
+func mutatePrepared[T any, P any](ctx context.Context, s *Service, key ReceiptKey, action, id string, input any,
+	prepare func() (P, error), apply func(Tx, P) (T, error),
+) (T, error) {
 	var out T
 	if !keyPattern.MatchString(key.Key) {
 		return out, community.ErrInput
@@ -249,6 +303,18 @@ func mutate[T any](ctx context.Context, s *Service, key ReceiptKey, action, id s
 	}{action, id, input})
 	if err != nil {
 		return out, err
+	}
+	if replayed, ok, err := lookupReceipt[T](ctx, s, key, hash); err != nil {
+		return out, err
+	} else if ok {
+		return replayed, nil
+	}
+	var prepared P
+	if prepare != nil {
+		prepared, err = prepare()
+		if err != nil {
+			return out, err
+		}
 	}
 	err = s.repo.Transaction(ctx, func(tx Tx) error {
 		if err := tx.LockReceipt(key); err != nil {
@@ -267,7 +333,7 @@ func mutate[T any](ctx context.Context, s *Service, key ReceiptKey, action, id s
 		case !errors.Is(err, community.ErrNotFound):
 			return err
 		}
-		out, err = apply(tx)
+		out, err = apply(tx, prepared)
 		if err != nil {
 			return err
 		}
@@ -280,6 +346,12 @@ func mutate[T any](ctx context.Context, s *Service, key ReceiptKey, action, id s
 	return out, err
 }
 
+func mutate[T any](ctx context.Context, s *Service, key ReceiptKey, action, id string, input any, apply func(Tx) (T, error)) (T, error) {
+	return mutatePrepared(ctx, s, key, action, id, input, nil, func(tx Tx, _ struct{}) (T, error) {
+		return apply(tx)
+	})
+}
+
 func writeKey(actor community.Principal, school, key string) ReceiptKey {
 	return ReceiptKey{Actor: actor, School: school, Key: key}
 }
@@ -287,8 +359,9 @@ func writeKey(actor community.Principal, school, key string) ReceiptKey {
 func record(tx Tx, actor community.Principal, e Entry, action string, retired Entry, notify bool) error {
 	event := Event{
 		ID: token("e"), School: e.School, ObjectID: e.ID, Kind: e.Kind, Action: action, Revision: e.Revision, At: now(),
-		Track:  e.State == sdk.StatePendingReview && (action == "created" || action == "updated"),
-		Notify: notify, Media: len(e.Images) > 0 && (e.State == sdk.StatePublished || e.State == sdk.StatePendingReview),
+		Track:         e.State == sdk.StatePendingReview && (action == "created" || action == "updated"),
+		Notify:        notify,
+		Media:         len(e.Images) > 0 && e.MediaRevision == e.Revision && (e.State == sdk.StatePublished || e.State == sdk.StatePendingReview),
 		RetiredImages: retired.Images, RetiredRevision: retired.MediaRevision,
 	}
 	if err := tx.Audit(Audit{ID: event.ID, Actor: actor, School: e.School, ObjectID: e.ID, Action: action, Result: "success", Revision: e.Revision, At: event.At}); err != nil {
@@ -338,24 +411,65 @@ func applyCounts(tx Tx, old, current Entry) error {
 	return nil
 }
 
-func (s *Service) seedEntry(ctx context.Context, tx Tx, base Entry) (sdk.ContentReceipt, error) {
-	var out sdk.ContentReceipt
-	visible, err := s.targetsVisible(ctx, tx, base.Owner, base)
-	if err != nil {
-		return out, err
+func (s *Service) externalTargetsVisible(ctx context.Context, actor community.Principal, school string, targets []sdk.LinkedTarget) (bool, error) {
+	for _, ref := range targets {
+		if ref.Kind == sdk.LinkedTargetKindBoyaCourse {
+			continue
+		}
+		ok, err := s.host.References.Visible(ctx, actor, school, ref)
+		if err != nil || !ok {
+			return false, err
+		}
 	}
-	if !visible {
-		return out, community.ErrNotFound
+	return true, nil
+}
+
+func (s *Service) localTargetsVisible(tx Tx, school string, targets []sdk.LinkedTarget) (bool, error) {
+	for _, ref := range targets {
+		if ref.Kind != sdk.LinkedTargetKindBoyaCourse {
+			continue
+		}
+		course, err := tx.Course(school, ref.Id, false)
+		if errors.Is(err, community.ErrNotFound) {
+			return false, nil
+		}
+		if err != nil || course.State != sdk.BoyaCourseStatePublished {
+			return false, err
+		}
 	}
-	base.State, err = s.mutationState(ctx, base)
+	return true, nil
+}
+
+func (s *Service) prepareEntry(ctx context.Context, base Entry) (sdk.State, error) {
+	ok, err := s.externalTargetsVisible(ctx, base.Owner, base.School, base.TargetReferences())
 	if err != nil {
-		return out, err
+		return "", err
+	}
+	if !ok {
+		return "", community.ErrNotFound
+	}
+	state, err := s.mutationState(ctx, base)
+	if err != nil {
+		return "", err
 	}
 	if len(base.Images) > 0 {
 		if err := s.host.Media.ValidateImages(ctx, base.Object, base.Images); err != nil {
-			return out, err
+			return "", err
 		}
 	}
+	return state, nil
+}
+
+func (s *Service) commitSeedEntry(tx Tx, base Entry, state sdk.State) (sdk.ContentReceipt, error) {
+	var out sdk.ContentReceipt
+	ok, err := s.localTargetsVisible(tx, base.School, base.TargetReferences())
+	if err != nil {
+		return out, err
+	}
+	if !ok {
+		return out, community.ErrNotFound
+	}
+	base.State = state
 	if err := tx.InsertEntry(base); err != nil {
 		return out, err
 	}

@@ -46,6 +46,7 @@ type SchoolSummary struct {
 	SchoolID       string `json:"school_id"`
 	TotalRooms     int64  `json:"total_rooms"`
 	LatestRevision int64  `json:"latest_revision"`
+	Digest         int64  `json:"-"`
 }
 
 // Repository defines persistence operations for the community_chat sub-domain.

@@ -40,6 +40,8 @@ type ports struct {
 	missingBoyaImage string
 	boyaImageReads   [][]string
 	boyaMediaChanges []community.MediaChange
+	mediaChanges     []community.MediaChange
+	extraModerators  map[community.Principal]bool
 	notes            []community.ReplyNotice
 	reviews          []community.Object
 }
@@ -54,7 +56,7 @@ func (p *ports) Authorize(_ context.Context, actor community.Principal, action, 
 	if p.unavailable {
 		return community.ErrUnavailable
 	}
-	if schoolID != school || actor == outsider || (action == community.Moderate && actor != moderator) {
+	if schoolID != school || actor == outsider || (action == community.Moderate && actor != moderator && !p.extraModerators[actor]) {
 		return community.ErrForbidden
 	}
 	return nil
@@ -82,6 +84,7 @@ func (p *ports) ReadImages(_ context.Context, _ community.Principal, object comm
 	return refs, nil
 }
 func (p *ports) SyncImages(_ context.Context, change community.MediaChange) error {
+	p.mediaChanges = append(p.mediaChanges, change)
 	if change.Current.Kind == community.BoyaMaterial {
 		p.boyaMediaChanges = append(p.boyaMediaChanges, change)
 	}

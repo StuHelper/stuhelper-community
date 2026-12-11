@@ -84,10 +84,20 @@ func (s *Service) Deliver(ctx context.Context, limit int) error {
 	return err
 }
 
+// DeliverEvent delivers a single outbox event for host relay integration (e.g. relayapp).
+func (s *Service) DeliverEvent(ctx context.Context, event Event) error {
+	return s.deliver(ctx, event)
+}
+
 // PruneDeliveredOutbox removes delivered outbox events older than before via the
 // schema's SECURITY DEFINER prune_delivered_outbox function.
 func (s *Service) PruneDeliveredOutbox(ctx context.Context, before time.Time, limit int) (int64, error) {
 	return s.repo.PruneDeliveredOutbox(ctx, before, limit)
+}
+
+// PruneExpiredReceipts removes aged idempotency receipts in bounded batches.
+func (s *Service) PruneExpiredReceipts(ctx context.Context, before time.Time, limit int) (int64, error) {
+	return s.repo.PruneExpiredReceipts(ctx, before, limit)
 }
 
 func (s *Service) deliver(ctx context.Context, event Event) error {
