@@ -18,6 +18,104 @@ type CommunityPostsAudit struct {
 	CreatedAt pgtype.Timestamptz
 }
 
+type CommunityPostsAuditLog struct {
+	ID           string
+	ActorIssuer  string
+	ActorSubject string
+	SchoolID     string
+	ObjectID     string
+	Action       string
+	Result       string
+	Revision     int64
+	OccurredAt   pgtype.Timestamptz
+}
+
+type CommunityPostsBoyaCourse struct {
+	ID                  string
+	SchoolID            string
+	ExternalID          string
+	CourseName          string
+	CategoryName        string
+	CampusName          string
+	CollegeName         string
+	TeacherName         string
+	Location            string
+	StartAt             pgtype.Timestamptz
+	EndAt               pgtype.Timestamptz
+	SelectStartAt       pgtype.Timestamptz
+	SelectEndAt         pgtype.Timestamptz
+	CancelEndAt         pgtype.Timestamptz
+	MaxCount            int32
+	Description         string
+	SemesterName        string
+	State               string
+	MaterialImageCount  int32
+	PostCount           int32
+	SyncedAt            pgtype.Timestamptz
+	Revision            int64
+	DefaultSignType     string
+	SelectType          string
+	DescriptionHtml     string
+	DescriptionImages   []byte
+	AudienceGroup       string
+	AudienceTerm        string
+	AudienceCollege     string
+	HasHomework         bool
+	HomeworkRequirement string
+	HomeworkStartAt     pgtype.Timestamptz
+	HomeworkEndAt       pgtype.Timestamptz
+	CategoryFullName    string
+	ContactName         string
+	ContactPhone        string
+}
+
+type CommunityPostsBoyaMaterial struct {
+	ID                string
+	SchoolID          string
+	BoyaCourseID      string
+	AuthorIssuer      string
+	AuthorSubject     string
+	Title             string
+	Description       string
+	Tags              []string
+	Images            []string
+	MediaRevision     int64
+	Anonymous         bool
+	State             string
+	Revision          int64
+	CreatedAt         pgtype.Timestamptz
+	UpdatedAt         pgtype.Timestamptz
+	AttendanceTags    []byte
+	CheckInQrPayload  string
+	CheckInImage      string
+	CheckOutQrPayload string
+	CheckOutImage     string
+}
+
+type CommunityPostsComment struct {
+	ID            string
+	SchoolID      string
+	PostID        string
+	AuthorIssuer  string
+	AuthorSubject string
+	Body          string
+	Anonymous     bool
+	State         string
+	Revision      int64
+	CreatedAt     pgtype.Timestamptz
+	UpdatedAt     pgtype.Timestamptz
+}
+
+type CommunityPostsIdempotencyReceipt struct {
+	ActorIssuer  string
+	ActorSubject string
+	SchoolID     string
+	Key          string
+	Digest       string
+	Result       []byte
+	CreatedAt    pgtype.Timestamptz
+}
+
 type CommunityPostsInboxReceipt struct {
 	EventID      pgtype.UUID
 	AggregateKey string
@@ -48,14 +146,34 @@ type CommunityPostsOutboxEvent struct {
 }
 
 type CommunityPostsPost struct {
-	ID        pgtype.UUID
-	SchoolID  string
-	AuthorKey string
-	Category  string
-	Title     string
-	Body      string
-	Status    string
-	Revision  int64
-	CreatedAt pgtype.Timestamptz
-	UpdatedAt pgtype.Timestamptz
+	ID            string
+	SchoolID      string
+	AuthorIssuer  string
+	AuthorSubject string
+	Zone          string
+	Channel       string
+	Title         string
+	Body          string
+	Tags          []string
+	Anonymous     bool
+	State         string
+	Revision      int64
+	Images        []string
+	MediaRevision int64
+	LinkedTarget  []byte
+	MutualAid     []byte
+	BoyaCourseID  pgtype.Text
+	LikeCount     int32
+	CollectCount  int32
+	CommentCount  int32
+	CreatedAt     pgtype.Timestamptz
+	UpdatedAt     pgtype.Timestamptz
+}
+
+type CommunityPostsReaction struct {
+	SchoolID     string
+	PostID       string
+	ActorIssuer  string
+	ActorSubject string
+	Action       string
 }

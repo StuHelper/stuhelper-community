@@ -2,6 +2,8 @@ package postgres_test
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"os"
@@ -9,14 +11,16 @@ import (
 	"testing"
 	"time"
 
+	"github.com/StuHelper/stuhelper-community"
 	"github.com/StuHelper/stuhelper-community/posts"
 	pg "github.com/StuHelper/stuhelper-community/posts/postgres"
+	"github.com/StuHelper/stuhelper-community/sdk"
 	"github.com/StuHelper/stuhelper-platform/outbox"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-func setupPostsDB(t *testing.T) (*pg.Repository, *pgxpool.Pool) {
+func setupPostsDB(t *testing.T) (*posts.Service, *pg.Repository, *pgxpool.Pool) {
 	t.Helper()
 	dsn := os.Getenv("STUHELPER_COMMUNITY_TEST_DSN")
 	if dsn == "" {
@@ -27,7 +31,12 @@ func setupPostsDB(t *testing.T) (*pg.Repository, *pgxpool.Pool) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	dbName := fmt.Sprintf("community_posts_%d", time.Now().UnixNano())
+	var suffix [6]byte
+	if _, err := rand.Read(suffix[:]); err != nil {
+		admin.Close()
+		t.Fatal(err)
+	}
+	dbName := "community_posts_" + hex.EncodeToString(suffix[:])
 	if _, err := admin.Exec(ctx, "CREATE DATABASE "+dbName); err != nil {
 		admin.Close()
 		t.Fatal(err)
@@ -53,33 +62,40 @@ func setupPostsDB(t *testing.T) (*pg.Repository, *pgxpool.Pool) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return &pg.Repository{Pool: owner, Outbox: q}, owner
+	repo := &pg.Repository{Pool: owner, Outbox: q}
+	host := &ports{targetVisible: true}
+	svc, err := posts.New(repo, community.HostPorts{
+		Authorizer: host, Profiles: host, Media: host, References: host, Moderation: host, Notifications: host,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return svc, repo, owner
 }
 
 // MIGRATE-GOOSE-01 & OUTBOX-LEASE-01: verifies Goose migration idempotency,
 // atomic post + audit + outbox_events write, and short-tx lease relay with inbox dedup.
 func TestPostsMigrationOutboxAndInbox(t *testing.T) {
-	repo, pool := setupPostsDB(t)
+	svc, repo, pool := setupPostsDB(t)
 	ctx := t.Context()
 
-	created, err := repo.Create(ctx, posts.CreateInput{
-		SchoolID:  "buaa",
-		AuthorKey: "urn:test:user-1",
-		Category:  "study",
-		Title:     "Linear Algebra Notes",
-		Body:      "Summary of chapters 1-4.",
+	created, err := svc.CreatePost(ctx, author, school, "k-migrate-1", sdk.CreatePost{
+		Zone:    sdk.ZoneSquare,
+		Channel: sdk.ChannelCampus,
+		Title:   "Linear Algebra Notes",
+		Body:    "Summary of chapters 1-4.",
 	})
 	if err != nil {
-		t.Fatalf("Create failed: %v", err)
+		t.Fatalf("CreatePost failed: %v", err)
 	}
-	got, err := repo.Get(ctx, "buaa", created.ID)
-	if err != nil || got.Title != created.Title || got.Revision != 1 {
-		t.Fatalf("Get mismatch: got=%+v err=%v", got, err)
+	got, err := svc.GetPost(ctx, author, school, created.Id)
+	if err != nil || got.Title == nil || *got.Title != "Linear Algebra Notes" || got.Revision != 1 {
+		t.Fatalf("GetPost mismatch: got=%+v err=%v", got, err)
 	}
 
-	// Cross-school read returns ErrNotFound.
-	if _, err := repo.Get(ctx, "other-school", created.ID); !errors.Is(err, posts.ErrNotFound) {
-		t.Fatalf("expected ErrNotFound for foreign school, got %v", err)
+	// Cross-school read returns ErrForbidden.
+	if _, err := svc.GetPost(ctx, author, "other-school", created.Id); !errors.Is(err, community.ErrForbidden) {
+		t.Fatalf("expected ErrForbidden for foreign school, got %v", err)
 	}
 
 	var delivered []outbox.Event
@@ -103,7 +119,7 @@ func TestPostsMigrationOutboxAndInbox(t *testing.T) {
 		delivered = append(delivered, ev)
 		return nil
 	})
-	if err != nil || n != 1 || len(delivered) != 1 || delivered[0].Topic != posts.TopicPostCreated {
+	if err != nil || n != 1 || len(delivered) != 1 || delivered[0].Topic != posts.TopicEntryEvent {
 		t.Fatalf("outbox relay mismatch: n=%d delivered=%+v err=%v", n, delivered, err)
 	}
 	var status string
@@ -120,39 +136,44 @@ func TestPostsMigrationOutboxAndInbox(t *testing.T) {
 	}
 }
 
-// SQL-SAFETY-01: verifies squirrel dynamic filters parameterize hostile values and reject bad sort/status enums.
+// SQL-SAFETY-01: verifies squirrel dynamic filters parameterize hostile values and reject bad enums.
 func TestPostsListSQLSafetyAndFilters(t *testing.T) {
-	repo, _ := setupPostsDB(t)
+	svc, _, _ := setupPostsDB(t)
 	ctx := t.Context()
 
-	_, err := repo.Create(ctx, posts.CreateInput{
-		SchoolID: "buaa", AuthorKey: "u1", Category: "study", Title: "Post A", Body: "Body A",
+	_, err := svc.CreatePost(ctx, author, school, "k-sql-1", sdk.CreatePost{
+		Zone:    sdk.ZoneSquare,
+		Channel: sdk.ChannelCampus,
+		Title:   "Post A",
+		Body:    "Body A",
+		Tags:    new([]string{"study"}),
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	// Hostile SQL-injection payloads in category must be bound as $N parameters and match 0 rows safely.
-	items, err := repo.List(ctx, posts.ListFilter{
-		SchoolID: "buaa",
-		Category: "study' OR '1'='1' --",
-		Sort:     "newest",
-		Limit:    10,
+	// Hostile SQL-injection payloads in q must be bound as $N parameters and match 0 rows safely.
+	page, err := svc.ListPosts(ctx, author, sdk.ListPostsParams{
+		SchoolId: school,
+		Q:        new("study' OR '1'='1' --"),
+		Limit:    new(10),
 	})
-	if err != nil || len(items) != 0 {
-		t.Fatalf("hostile category matched rows or errored: len=%d err=%v", len(items), err)
+	if err != nil || len(page.Items) != 0 {
+		t.Fatalf("hostile query matched rows or errored: len=%d err=%v", len(page.Items), err)
 	}
 
-	// Invalid sort column or status must be rejected before SQL execution.
-	if _, err := repo.List(ctx, posts.ListFilter{SchoolID: "buaa", Sort: "id; DROP TABLE community_posts.posts;--"}); !errors.Is(err, posts.ErrInvalid) {
-		t.Fatalf("expected ErrInvalid for bad sort, got %v", err)
+	// Invalid zone/channel/status enum must be rejected before SQL execution.
+	badZone := sdk.Zone("square' OR true")
+	if _, err := svc.ListPosts(ctx, author, sdk.ListPostsParams{SchoolId: school, Zone: &badZone}); !errors.Is(err, community.ErrInput) {
+		t.Fatalf("expected ErrInput for bad zone, got %v", err)
 	}
-	if _, err := repo.List(ctx, posts.ListFilter{SchoolID: "buaa", Status: "published' OR true"}); !errors.Is(err, posts.ErrInvalid) {
-		t.Fatalf("expected ErrInvalid for bad status, got %v", err)
+	badStatus := sdk.MutualAidStatus("open; DROP TABLE community_posts.posts;--")
+	if _, err := svc.ListPosts(ctx, author, sdk.ListPostsParams{SchoolId: school, Status: &badStatus}); !errors.Is(err, community.ErrInput) {
+		t.Fatalf("expected ErrInput for bad status, got %v", err)
 	}
 
-	valid, err := repo.List(ctx, posts.ListFilter{SchoolID: "buaa", Category: "study", Sort: "oldest", Limit: 10})
-	if err != nil || len(valid) != 1 || valid[0].Title != "Post A" {
+	valid, err := svc.ListPosts(ctx, author, sdk.ListPostsParams{SchoolId: school, Tag: new("study"), Limit: new(10)})
+	if err != nil || len(valid.Items) != 1 || valid.Items[0].Title == nil || *valid.Items[0].Title != "Post A" {
 		t.Fatalf("expected 1 matching post, got %+v err=%v", valid, err)
 	}
 }
@@ -160,16 +181,15 @@ func TestPostsListSQLSafetyAndFilters(t *testing.T) {
 // OUTBOX-LEASE-01: verifies concurrent SKIP LOCKED delivery, expired lease takeover,
 // dead-letter transition, and RequeueDeadLetter recovery on community_posts.outbox_events.
 func TestPostsOutboxSkipLockedLeaseExpiryAndDeadLetter(t *testing.T) {
-	repo, pool := setupPostsDB(t)
+	svc, _, pool := setupPostsDB(t)
 	ctx := t.Context()
 
 	for i := range 4 {
-		if _, err := repo.Create(ctx, posts.CreateInput{
-			SchoolID:  "buaa",
-			AuthorKey: fmt.Sprintf("u-%d", i),
-			Category:  "study",
-			Title:     fmt.Sprintf("Lease Post %d", i),
-			Body:      "Body",
+		if _, err := svc.CreatePost(ctx, author, school, fmt.Sprintf("k-lease-%d", i), sdk.CreatePost{
+			Zone:    sdk.ZoneSquare,
+			Channel: sdk.ChannelCampus,
+			Title:   fmt.Sprintf("Lease Post %d", i),
+			Body:    "Body",
 		}); err != nil {
 			t.Fatal(err)
 		}
@@ -214,15 +234,18 @@ func TestPostsOutboxSkipLockedLeaseExpiryAndDeadLetter(t *testing.T) {
 		}
 	}
 
-	deadPost, err := repo.Create(ctx, posts.CreateInput{
-		SchoolID: "buaa", AuthorKey: "u-dead", Category: "study", Title: "Dead Letter Post", Body: "Body",
+	deadPost, err := svc.CreatePost(ctx, author, school, "k-dead", sdk.CreatePost{
+		Zone:    sdk.ZoneSquare,
+		Channel: sdk.ChannelCampus,
+		Title:   "Dead Letter Post",
+		Body:    "Body",
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if _, err := pool.Exec(ctx,
 		`UPDATE community_posts.outbox_events SET status = 'delivering', lease_owner = 'crashed-worker', lease_until = clock_timestamp() - interval '1 minute', next_attempt_at = clock_timestamp() - interval '1 minute' WHERE aggregate_id = $1`,
-		deadPost.ID,
+		deadPost.Id,
 	); err != nil {
 		t.Fatal(err)
 	}
@@ -234,7 +257,7 @@ func TestPostsOutboxSkipLockedLeaseExpiryAndDeadLetter(t *testing.T) {
 	for range 25 {
 		if _, err := pool.Exec(ctx,
 			`UPDATE community_posts.outbox_events SET next_attempt_at = clock_timestamp() - interval '1 second', first_failed_at = COALESCE(first_failed_at, clock_timestamp() - interval '25 hours') WHERE aggregate_id = $1 AND status IN ('pending', 'delivering')`,
-			deadPost.ID,
+			deadPost.Id,
 		); err != nil {
 			t.Fatal(err)
 		}
@@ -249,8 +272,8 @@ func TestPostsOutboxSkipLockedLeaseExpiryAndDeadLetter(t *testing.T) {
 		}
 	}
 	deadLetters, err := q2.ListDeadLetters(ctx, pool, 10)
-	if err != nil || len(deadLetters) != 1 || deadLetters[0].AggregateID != deadPost.ID {
-		t.Fatalf("expected 1 dead letter for %s, got %+v err=%v", deadPost.ID, deadLetters, err)
+	if err != nil || len(deadLetters) != 1 || deadLetters[0].AggregateID != deadPost.Id {
+		t.Fatalf("expected 1 dead letter for %s, got %+v err=%v", deadPost.Id, deadLetters, err)
 	}
 	if err := q2.RequeueDeadLetter(ctx, pool, deadLetters[0].ID); err != nil {
 		t.Fatalf("RequeueDeadLetter: %v", err)

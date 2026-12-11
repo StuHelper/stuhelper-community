@@ -1,0 +1,7 @@
+package: sdk
+generate:
+  models: true
+  client: true
+  std-http-server: true
+output-options:
+  nullable-type: true
