@@ -52,8 +52,10 @@ func GrantRuntime(ctx context.Context, pool *pgxpool.Pool, role string) error {
 		"GRANT USAGE ON ALL SEQUENCES IN SCHEMA community_posts TO " + quoted,
 		"GRANT EXECUTE ON FUNCTION community_posts.valid_boya_attendance_tags(jsonb) TO " + quoted,
 		"GRANT EXECUTE ON FUNCTION community_posts.prune_delivered_outbox(timestamptz, integer) TO " + quoted,
-		"REVOKE UPDATE, DELETE, TRUNCATE ON community_posts.audit_logs FROM " + quoted,
-		"REVOKE DELETE, TRUNCATE ON community_posts.outbox_events FROM " + quoted,
+		"DO $$ BEGIN IF to_regclass('community_posts.goose_db_version') IS NOT NULL THEN REVOKE ALL ON community_posts.goose_db_version FROM " + quoted + "; END IF; END $$",
+		"DO $$ BEGIN IF to_regclass('community_posts.schema_migration_checksums') IS NOT NULL THEN REVOKE ALL ON community_posts.schema_migration_checksums FROM " + quoted + "; END IF; END $$",
+		"REVOKE UPDATE, DELETE, TRUNCATE ON community_posts.audit_logs, community_posts.closed_owners, community_posts.inbox_receipts FROM " + quoted,
+		"REVOKE DELETE, TRUNCATE ON community_posts.outbox_events, community_posts.inbox_revisions FROM " + quoted,
 	}
 	for _, stmt := range statements {
 		if _, err := pool.Exec(ctx, stmt); err != nil {
