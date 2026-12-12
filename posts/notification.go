@@ -24,13 +24,13 @@ func (s *Service) NotificationTitles(ctx context.Context, recipient community.Pr
 	if len(refs) > 100 {
 		return nil, community.ErrInput
 	}
-	items := make(map[string]NotificationTitle, len(refs))
+	bySchool := make(map[string][]Entry)
 	err := s.repo.Transaction(ctx, func(tx Tx) error {
 		for _, ref := range refs {
 			if ref.Kind != EntryKind(ref.ID) {
 				continue
 			}
-			e, err := tx.Entry(ref.Kind, "", ref.ID, false)
+			e, err := readEntryContext(tx, ref.Kind, "", ref.ID)
 			if errors.Is(err, community.ErrNotFound) {
 				continue
 			}
@@ -40,31 +40,29 @@ func (s *Service) NotificationTitles(ctx context.Context, recipient community.Pr
 			if e.State != sdk.StatePublished {
 				continue
 			}
-			if err := s.authorize(ctx, recipient, e.School, community.Read); err != nil {
-				if errors.Is(err, community.ErrForbidden) || errors.Is(err, community.ErrUnauthenticated) {
-					continue
-				}
-				return err
-			}
-			title, contextID := e.Title, e.ParentID
-			if e.Kind == community.Comment {
-				parent, err := s.publishedParent(ctx, tx, recipient, e.School, e.ParentID, false)
-				if errors.Is(err, community.ErrNotFound) {
-					continue
-				}
-				if err != nil {
-					return err
-				}
-				title = parent.Title
-			} else if err := s.checkParents(ctx, tx, recipient, e); err != nil {
-				if errors.Is(err, community.ErrNotFound) {
-					continue
-				}
-				return err
-			}
-			items[ref.ID] = NotificationTitle{Title: strings.Join(strings.Fields(title), " "), ContextID: contextID}
+			bySchool[e.School] = append(bySchool[e.School], e)
 		}
 		return nil
 	})
-	return items, err
+	if err != nil {
+		return nil, err
+	}
+	items := make(map[string]NotificationTitle, len(refs))
+	for school, entries := range bySchool {
+		if err := s.authorize(ctx, recipient, school, community.Read); err != nil {
+			if errors.Is(err, community.ErrForbidden) || errors.Is(err, community.ErrUnauthenticated) {
+				continue
+			}
+			return nil, err
+		}
+		if err := s.resolveTargets(ctx, recipient, school, entries); err != nil {
+			return nil, err
+		}
+		for _, e := range entries {
+			if !e.TargetUnavailable {
+				items[e.ID] = NotificationTitle{Title: strings.Join(strings.Fields(e.Title), " "), ContextID: e.ParentID}
+			}
+		}
+	}
+	return items, nil
 }

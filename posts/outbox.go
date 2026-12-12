@@ -126,7 +126,7 @@ func (s *Service) deliver(ctx context.Context, event Event) error {
 			return err
 		}
 	}
-	if !event.Notify || s.host.Notifications == nil || item.State != sdk.StatePublished || post.State != sdk.StatePublished || item.Owner == post.Owner {
+	if post.Owner.Issuer == "" || !event.Notify || s.host.Notifications == nil || item.State != sdk.StatePublished || post.State != sdk.StatePublished || item.Owner == post.Owner {
 		return nil
 	}
 	if err := s.authorize(ctx, post.Owner, post.School, community.Read); err != nil {
@@ -135,10 +135,14 @@ func (s *Service) deliver(ctx context.Context, event Event) error {
 		}
 		return err
 	}
-	if err := s.repo.Transaction(ctx, func(tx Tx) error {
-		_, err := s.publishedParent(ctx, tx, post.Owner, post.School, post.ID, false)
-		return err
-	}); err != nil {
+	currentPost, err := s.readObject(ctx, post.ID)
+	if err == nil && (currentPost.State != sdk.StatePublished || currentPost.Owner != post.Owner) {
+		return nil
+	}
+	if err == nil {
+		err = s.requireTargets(ctx, post.Owner, currentPost)
+	}
+	if err != nil {
 		if errors.Is(err, community.ErrNotFound) {
 			return nil
 		}

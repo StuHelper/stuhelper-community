@@ -36,7 +36,7 @@ type Authorizer interface {
 }
 
 type ProfilePort interface {
-	PublicAuthor(context.Context, Principal) (displayName string, err error)
+	PublicAuthors(context.Context, []Principal) (map[Principal]string, error)
 }
 
 // Object contains trusted facts for media and moderation. It is never an HTTP DTO.
@@ -50,12 +50,20 @@ type Object struct {
 }
 
 type ReferencePort interface {
-	Visible(context.Context, Principal, string, sdk.LinkedTarget) (bool, error)
+	VisibleTargets(context.Context, Principal, string, []sdk.LinkedTarget) (map[sdk.LinkedTarget]bool, error)
+}
+
+// ImageReference identifies one version on one publication. Missing references
+// stay absent even when another slot on the same publication is available.
+type ImageReference struct {
+	ObjectID, VersionID string
+	MediaRevision       int64
+	Kind                Kind
 }
 
 type MediaPort interface {
 	ValidateImages(context.Context, Object, []string) error
-	ReadImages(context.Context, Principal, Object, []string) ([]string, error)
+	ReadImages(context.Context, Principal, []ImageReference) (map[ImageReference]string, error)
 	SyncImages(context.Context, MediaChange) error
 }
 
@@ -138,14 +146,15 @@ type PolicyPort interface {
 }
 
 type HostPorts struct {
-	Authorizer    Authorizer
-	Profiles      ProfilePort
-	Media         MediaPort
-	Moderation    ModerationPort
-	References    ReferencePort
-	Notifications NotificationPort
-	QrDecoder     QrDecodePort
-	Policies      PolicyPort
+	BoyaImageOrigins map[string]string
+	Authorizer       Authorizer
+	Profiles         ProfilePort
+	Media            MediaPort
+	Moderation       ModerationPort
+	References       ReferencePort
+	Notifications    NotificationPort
+	QrDecoder        QrDecodePort
+	Policies         PolicyPort
 }
 
 func (p HostPorts) Validate() error {

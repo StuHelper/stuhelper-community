@@ -37,7 +37,7 @@ type Entry struct {
 	Target                                *sdk.LinkedTarget
 	Aid                                   *sdk.MutualAidInput
 	LikeCount, CollectCount, CommentCount int
-	Liked, Collected                      bool
+	Liked, Collected, TargetUnavailable   bool
 	AttendanceTags                        []sdk.BoyaAttendanceTag
 	CheckInAttachment, CheckOutAttachment BoyaAttachment
 }
@@ -160,6 +160,9 @@ type Repository interface {
 }
 
 type Tx interface {
+	RequireOpenOwner(community.Principal) error
+	BeginClosure(community.Principal, string) ([]ClosureEntry, bool, error)
+	FinishClosure(community.Principal, string) error
 	Entry(community.Kind, string, string, bool) (Entry, error)
 	ListEntries(community.Kind, PageFilter) ([]Entry, error)
 	InsertEntry(Entry) error

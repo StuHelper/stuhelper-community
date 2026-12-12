@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/StuHelper/stuhelper-community"
+	"github.com/StuHelper/stuhelper-community/posts"
 	"github.com/StuHelper/stuhelper-community/sdk"
 	"github.com/jackc/pgx/v5/pgconn"
 )
@@ -89,8 +90,16 @@ func TestBoyaAttendanceAggregationAndIncrementalRefresh(t *testing.T) {
 	if _, err := s.GetBoyaCourse(ctx, peer, school, course.Id); !errors.Is(err, community.ErrNotFound) {
 		t.Fatalf("removed course still visible: %v", err)
 	}
+	feed, err := s.ListPosts(ctx, peer, sdk.ListPostsParams{SchoolId: school})
+	if err != nil || len(feed.Items) != 1 || feed.Items[0].UnavailableReason == nil || feed.Items[0].Body != nil {
+		t.Fatalf("post linked to removed course = %+v, %v", feed, err)
+	}
 	input.State = sdk.BoyaCourseStatePublished
 	seed(input, at.Add(3*time.Minute))
+	feed, err = s.ListPosts(ctx, peer, sdk.ListPostsParams{SchoolId: school})
+	if err != nil || len(feed.Items) != 1 || feed.Items[0].UnavailableReason != nil || feed.Items[0].Body == nil {
+		t.Fatalf("post linked to restored course = %+v, %v", feed, err)
+	}
 	check([]sdk.BoyaAttendanceTag{self, qr, rollCall}, 2, 1)
 
 	if err := s.DeleteBoyaMaterial(ctx, author, school, withImage.Id, "delete-scan", withImage.Revision); err != nil {
@@ -174,7 +183,7 @@ func TestBoyaCourseRichMetadataRoundTripAndPlainSearch(t *testing.T) {
 	s, _, _ := fixture(t)
 	ctx := t.Context()
 	at := time.Date(2026, 12, 8, 8, 0, 0, 0, time.UTC)
-	image := "https://bykc.buaa.edu.cn/fileupload/img/fixture.png"
+	image := "https://boya.invalid/fileupload/img/fixture.png"
 	input := sdk.BoyaCourse{
 		ExternalId: "220", CourseName: "合成工作坊", State: sdk.BoyaCourseStatePublished,
 		DefaultSignType: new(sdk.BoyaDefaultSignTypeRegular), SelectType: new(sdk.BoyaSelectTypeLottery),
@@ -395,6 +404,15 @@ func TestBoyaQrAttachmentsFollowAttendanceStages(t *testing.T) {
 	}
 
 	host.missingBoyaImage = "in-version"
+	imageCalls := 0
+	host.observe = func(port string) {
+		if repo.Pool.Stat().AcquiredConns() != 0 {
+			t.Errorf("%s read in transaction", port)
+		}
+		if port == "media" {
+			imageCalls++
+		}
+	}
 	visible, err := s.ListBoyaMaterials(ctx, peer, courseID, sdk.ListBoyaMaterialsParams{SchoolId: school})
 	if err != nil || len(visible.Items) != 4 {
 		t.Fatalf("material list = %+v, %v", visible, err)
@@ -413,14 +431,18 @@ func TestBoyaQrAttachmentsFollowAttendanceStages(t *testing.T) {
 	if got := byID[single.Id]; !reflect.DeepEqual(got.CheckInAttachment, &sdk.BoyaQrAttachment{Image: new("ref-single-version")}) || got.CheckOutAttachment != nil {
 		t.Fatalf("check-in reference = %+v", got)
 	}
-	if len(host.boyaImageReads) != 3 {
+	if imageCalls != 1 || len(host.boyaImageReads) != 3 {
 		t.Fatalf("media lookups = %v", host.boyaImageReads)
 	}
-	for _, ids := range host.boyaImageReads {
-		if len(ids) != 1 {
-			t.Fatalf("slots shared a media lookup: %v", ids)
-		}
+	wantImages := []community.ImageReference{
+		{ObjectID: pair.Id, MediaRevision: pair.Revision, Kind: community.BoyaMaterial, VersionID: "in-version"},
+		{ObjectID: pair.Id, MediaRevision: pair.Revision, Kind: community.BoyaMaterial, VersionID: "out-version"},
+		{ObjectID: single.Id, MediaRevision: single.Revision, Kind: community.BoyaMaterial, VersionID: "single-version"},
 	}
+	if !reflect.DeepEqual(host.boyaImageReads, wantImages) {
+		t.Fatalf("wrong attachment bindings: %v", host.boyaImageReads)
+	}
+	host.observe = nil
 
 	if err := s.Deliver(ctx, 30); err != nil {
 		t.Fatal(err)
@@ -458,6 +480,26 @@ func TestBoyaQrAttachmentsFollowAttendanceStages(t *testing.T) {
 		var pgError *pgconn.PgError
 		if !errors.As(err, &pgError) || pgError.Code != "23514" {
 			t.Fatalf("database accepted invalid attachment for %s: %v", tc.statement, err)
+		}
+	}
+}
+
+func TestBoyaSyncDoesNotShareImageOriginsAcrossSchools(t *testing.T) {
+	_, _, repo := fixture(t)
+	origins := map[string]string{"school-a": "https://images-a.invalid", "school-b": "https://images-b.invalid"}
+	syncer, err := posts.NewBoyaSynchronizer(repo, origins)
+	if err != nil {
+		t.Fatal(err)
+	}
+	origins["school-a"] = "https://images-b.invalid"
+	for scope, want := range map[string]string{"school-a": "https://images-a.invalid/detail.png", "school-b": "https://images-b.invalid/detail.png", "school-c": ""} {
+		items, err := syncer.UpsertBoyaCourses(t.Context(), scope, time.Now(), []sdk.BoyaCourse{{ExternalId: "1", CourseName: "Example", State: sdk.BoyaCourseStatePublished, Description: `<img src="/detail.png">`}})
+		if err != nil || len(items) != 1 {
+			t.Fatalf("%s items=%v err=%v", scope, items, err)
+		}
+		images := items[0].DescriptionImages
+		if want == "" && images != nil || want != "" && !reflect.DeepEqual(images, &[]string{want}) {
+			t.Fatalf("school=%s images=%v want=%q", scope, images, want)
 		}
 	}
 }

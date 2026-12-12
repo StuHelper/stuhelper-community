@@ -92,6 +92,11 @@ type CommunityPostsBoyaMaterial struct {
 	CheckOutImage     string
 }
 
+type CommunityPostsClosedOwner struct {
+	OwnerHash   string
+	ClosureHash string
+}
+
 type CommunityPostsComment struct {
 	ID            string
 	SchoolID      string

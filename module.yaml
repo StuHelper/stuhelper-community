@@ -52,12 +52,18 @@ scenario_tests:
   SQL-SAFETY-01:
     - posts/postgres/repository_test.go#TestPostsListSQLSafetyAndFilters
   CACHE-L3-ETAG-01:
+    - posts/postgres/community_test.go#TestCommunityConditionalGETRechecksAllRoutes
     - httpapi/handler_test.go#TestSchoolSummaryL3CoalescingLiveAuthAndConditionalETag
   SOC-01:
+    - posts/postgres/community_test.go#TestCommunityNotificationAndMediaTargetsOutsideTransaction
+    - posts/postgres/community_test.go#TestCommunityPageReadsBatchOutsideTransaction
+    - posts/postgres/community_test.go#TestPostSearchBoundsHiddenRowsAndContinues
     - posts/postgres/community_test.go#TestLinkedTargetRemovalRedactsFeedAndSearch
   SOC-02:
     - posts/postgres/community_test.go#TestRepeatedReactionsAreAtomic
   SOC-03:
+    - posts/postgres/community_test.go#TestListAuthorsBatchOnlyVisibleSignedOwners
+    - posts/postgres/community_test.go#TestClosurePreservesDiscussionAndRetiresPrivateMaterial
     - posts/postgres/community_test.go#TestAnonymousRepliesDoNotExposeAccountIdentity
   SOC-04:
     - posts/postgres/community_test.go#TestModerationDecisionRequiresSchoolAndRevision
@@ -70,6 +76,8 @@ scenario_tests:
     - posts/boya_qr_test.go#TestDecodeBoyaQRCode
     - httpapi/boya_qr_test.go#TestDecodeBoyaQRCodeHTTP
   SOC-BOYA-02:
+    - posts/postgres/boya_test.go#TestBoyaSyncDoesNotShareImageOriginsAcrossSchools
+    - posts/boya_desc_test.go#TestBoyaImageOriginsAreSchoolScoped
     - posts/postgres/boya_test.go#TestBoyaCourseSearchAndStartDateKeyset
     - posts/postgres/boya_test.go#TestBoyaCourseRichMetadataRoundTripAndPlainSearch
     - posts/postgres/boya_test.go#TestBoyaCourseContactAndFullCategoryFollowPublishedScope

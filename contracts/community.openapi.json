@@ -68,6 +68,14 @@
               "maxLength": 120
             },
             "description": "在当前可见内容中按标题和正文查询。"
+          },
+          {
+            "name": "If-None-Match",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -77,6 +85,18 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/PostPage"
+                }
+              }
+            },
+            "headers": {
+              "ETag": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "schema": {
+                  "type": "string"
                 }
               }
             }
@@ -101,6 +121,21 @@
           },
           "503": {
             "$ref": "#/components/responses/Unavailable"
+          },
+          "304": {
+            "description": "The authorized representation has not changed.",
+            "headers": {
+              "ETag": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           }
         }
       },
@@ -165,6 +200,14 @@
         "parameters": [
           {
             "$ref": "#/components/parameters/SchoolID"
+          },
+          {
+            "name": "If-None-Match",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -174,6 +217,18 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Post"
+                }
+              }
+            },
+            "headers": {
+              "ETag": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "schema": {
+                  "type": "string"
                 }
               }
             }
@@ -198,6 +253,21 @@
           },
           "503": {
             "$ref": "#/components/responses/Unavailable"
+          },
+          "304": {
+            "description": "The authorized representation has not changed.",
+            "headers": {
+              "ETag": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           }
         }
       },
@@ -527,6 +597,14 @@
           },
           {
             "$ref": "#/components/parameters/Limit"
+          },
+          {
+            "name": "If-None-Match",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -536,6 +614,18 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/CommentPage"
+                }
+              }
+            },
+            "headers": {
+              "ETag": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "schema": {
+                  "type": "string"
                 }
               }
             }
@@ -560,6 +650,21 @@
           },
           "503": {
             "$ref": "#/components/responses/Unavailable"
+          },
+          "304": {
+            "description": "The authorized representation has not changed.",
+            "headers": {
+              "ETag": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           }
         }
       },
@@ -972,6 +1077,14 @@
               "type": "string",
               "format": "date-time"
             }
+          },
+          {
+            "name": "If-None-Match",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -983,48 +1096,16 @@
                   "$ref": "#/components/schemas/BoyaCoursePage"
                 }
               }
-            }
-          },
-          "400": {
-            "$ref": "#/components/responses/InvalidInput"
-          },
-          "401": {
-            "$ref": "#/components/responses/Unauthenticated"
-          },
-          "403": {
-            "$ref": "#/components/responses/Forbidden"
-          },
-          "404": {
-            "$ref": "#/components/responses/NotFound"
-          },
-          "409": {
-            "$ref": "#/components/responses/Conflict"
-          },
-          "429": {
-            "$ref": "#/components/responses/RateLimited"
-          },
-          "503": {
-            "$ref": "#/components/responses/Unavailable"
-          }
-        },
-        "description": "按开课时间降序排列，未知开课时间排在最后。同一开课时间按课程 ID 降序排列。"
-      }
-    },
-    "/api/v1/community/boya/courses/{id}": {
-      "get": {
-        "operationId": "getBoyaCourse",
-        "parameters": [
-          {
-            "$ref": "#/components/parameters/SchoolID"
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "操作成功。",
-            "content": {
-              "application/json": {
+            },
+            "headers": {
+              "ETag": {
                 "schema": {
-                  "$ref": "#/components/schemas/BoyaCourse"
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "schema": {
+                  "type": "string"
                 }
               }
             }
@@ -1049,6 +1130,100 @@
           },
           "503": {
             "$ref": "#/components/responses/Unavailable"
+          },
+          "304": {
+            "description": "The authorized representation has not changed.",
+            "headers": {
+              "ETag": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        },
+        "description": "按开课时间降序排列，未知开课时间排在最后。同一开课时间按课程 ID 降序排列。"
+      }
+    },
+    "/api/v1/community/boya/courses/{id}": {
+      "get": {
+        "operationId": "getBoyaCourse",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/SchoolID"
+          },
+          {
+            "name": "If-None-Match",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "操作成功。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BoyaCourse"
+                }
+              }
+            },
+            "headers": {
+              "ETag": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidInput"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          },
+          "304": {
+            "description": "The authorized representation has not changed.",
+            "headers": {
+              "ETag": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           }
         }
       },
@@ -1078,6 +1253,14 @@
           },
           {
             "$ref": "#/components/parameters/Limit"
+          },
+          {
+            "name": "If-None-Match",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -1087,6 +1270,18 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/BoyaMaterialPage"
+                }
+              }
+            },
+            "headers": {
+              "ETag": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "schema": {
+                  "type": "string"
                 }
               }
             }
@@ -1111,6 +1306,21 @@
           },
           "503": {
             "$ref": "#/components/responses/Unavailable"
+          },
+          "304": {
+            "description": "The authorized representation has not changed.",
+            "headers": {
+              "ETag": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           }
         }
       },
@@ -1391,13 +1601,17 @@
           },
           "code": {
             "type": "string"
+          },
+          "request_id": {
+            "type": "string"
           }
         },
         "required": [
           "type",
           "title",
           "status",
-          "code"
+          "code",
+          "request_id"
         ]
       },
       "Zone": {
@@ -2064,14 +2278,26 @@
       },
       "BoyaDefaultSignType": {
         "type": "string",
-        "enum": ["regular", "self"],
-        "x-enum-varnames": ["BoyaDefaultSignTypeRegular", "BoyaDefaultSignTypeSelf"],
+        "enum": [
+          "regular",
+          "self"
+        ],
+        "x-enum-varnames": [
+          "BoyaDefaultSignTypeRegular",
+          "BoyaDefaultSignTypeSelf"
+        ],
         "description": "来源课程的默认签到方式。regular 为常规签到，self 为自主签到。"
       },
       "BoyaSelectType": {
         "type": "string",
-        "enum": ["direct", "lottery"],
-        "x-enum-varnames": ["BoyaSelectTypeDirect", "BoyaSelectTypeLottery"],
+        "enum": [
+          "direct",
+          "lottery"
+        ],
+        "x-enum-varnames": [
+          "BoyaSelectTypeDirect",
+          "BoyaSelectTypeLottery"
+        ],
         "description": "direct 为直接选课，lottery 为抽签。"
       },
       "BoyaCourse": {
@@ -2308,7 +2534,9 @@
       "BoyaQrDecodeResult": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["matched"],
+        "required": [
+          "matched"
+        ],
         "properties": {
           "matched": {
             "type": "boolean",
@@ -2338,10 +2566,10 @@
                   "pattern": "[\\x00-\\x1f\\x7f]"
                 },
                 {
-                  "pattern": "^[ \u0085\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]*$"
+                  "pattern": "^[    -     　]*$"
                 },
                 {
-                  "pattern": "^[ \u0085\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]*([jJ][aA][vV][aA][sS][cC][rR][iI][pP][tT]|[dD][aA][tT][aA]|[vV][bB][sS][cC][rR][iI][pP][tT]):"
+                  "pattern": "^[    -     　]*([jJ][aA][vV][aA][sS][cC][rR][iI][pP][tT]|[dD][aA][tT][aA]|[vV][bB][sS][cC][rR][iI][pP][tT]):"
                 }
               ]
             }

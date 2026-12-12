@@ -23,17 +23,17 @@ type testAuth struct {
 
 func (a *testAuth) Authenticate(r *http.Request) (community.Principal, error) {
 	if r.Header.Get("X-Test-User") == "" {
-		return community.Principal{}, httpapi.ErrUnauthenticated
+		return community.Principal{}, community.ErrUnauthenticated
 	}
 	return community.Principal{Issuer: "urn:test", Subject: r.Header.Get("X-Test-User")}, nil
 }
 
 func (a *testAuth) Authorize(_ context.Context, _ community.Principal, capability, _ string) error {
 	if a.forbidden.Load() {
-		return httpapi.ErrForbidden
+		return community.ErrForbidden
 	}
 	if capability == "community.chat.read" && a.chatForbidden.Load() {
-		return httpapi.ErrForbidden
+		return community.ErrForbidden
 	}
 	return nil
 }

@@ -260,40 +260,23 @@ func (h *apiHandler) DecodeBoyaQrCode(w http.ResponseWriter, r *http.Request, p 
 
 func (h *apiHandler) ListBoyaCourses(w http.ResponseWriter, r *http.Request, p sdk.ListBoyaCoursesParams) {
 	act := actor(r)
-	if err := h.service.AuthorizeRead(r.Context(), act, p.SchoolId); err != nil {
-		writeCommunityProblem(w, r, err)
-		return
-	}
-	rev, err := h.service.BoyaCoursesRevision(r.Context(), p.SchoolId)
+	rev, load, err := h.service.ConditionalBoyaCourses(r.Context(), act, p)
 	if err != nil {
 		writeCommunityProblem(w, r, err)
 		return
 	}
-	scope := r.URL.Path + "\x00" + p.SchoolId + "\x00" + r.URL.RawQuery
-	if err := transport.RespondConditionalRevision(w, r, scope, rev, false, func() (any, error) {
-		return h.service.ListBoyaCourses(r.Context(), act, p)
-	}); err != nil {
+	if err := transport.RespondConditionalRevision(w, r, actorScope(r, act), rev, false, load); err != nil {
 		writeCommunityProblem(w, r, err)
 	}
 }
 
 func (h *apiHandler) GetBoyaCourse(w http.ResponseWriter, r *http.Request, id string, p sdk.GetBoyaCourseParams) {
-	act := actor(r)
-	if err := h.service.AuthorizeRead(r.Context(), act, p.SchoolId); err != nil {
-		writeCommunityProblem(w, r, err)
-		return
-	}
-	rev, err := h.service.BoyaCoursesRevision(r.Context(), p.SchoolId)
+	course, err := h.service.GetBoyaCourse(r.Context(), actor(r), p.SchoolId, id)
 	if err != nil {
 		writeCommunityProblem(w, r, err)
 		return
 	}
-	scope := r.URL.Path + "\x00" + p.SchoolId + "\x00" + id
-	if err := transport.RespondConditionalRevision(w, r, scope, rev, false, func() (any, error) {
-		return h.service.GetBoyaCourse(r.Context(), act, p.SchoolId, id)
-	}); err != nil {
-		writeCommunityProblem(w, r, err)
-	}
+	transport.RespondPrivateJSON(w, r, course)
 }
 
 func (h *apiHandler) ListBoyaMaterials(w http.ResponseWriter, r *http.Request, id string, p sdk.ListBoyaMaterialsParams) {

@@ -99,35 +99,27 @@ func (s *Service) checkParents(ctx context.Context, tx Tx, actor community.Princ
 // InspectModeration is for the moderation content router. Only an authorised
 // moderator can inspect hidden states. Reporters get current published targets.
 func (s *Service) InspectModeration(ctx context.Context, actor community.Principal, id string) (community.Object, bool, error) {
-	var e Entry
-	var visible bool
-	err := s.repo.Transaction(ctx, func(tx Tx) error {
-		var err error
-		e, err = tx.Entry(EntryKind(id), "", id, false)
-		if err != nil {
-			return err
-		}
-		allowed, err := s.moderator(ctx, actor, e.School)
-		if err != nil {
-			return err
-		}
-		if allowed {
-			visible = e.State == sdk.StatePublished
-			return nil
-		}
-		if err := s.authorize(ctx, actor, e.School, community.Read); err != nil {
-			return err
-		}
-		if e.State != sdk.StatePublished {
-			return community.ErrNotFound
-		}
-		if err := s.checkParents(ctx, tx, actor, e); err != nil {
-			return err
-		}
-		visible = true
-		return nil
-	})
-	return e.Object, visible, err
+	e, err := s.readObject(ctx, id)
+	if err != nil {
+		return community.Object{}, false, err
+	}
+	allowed, err := s.moderator(ctx, actor, e.School)
+	if err != nil {
+		return community.Object{}, false, err
+	}
+	if allowed {
+		return e.Object, e.State == sdk.StatePublished, nil
+	}
+	if err := s.authorize(ctx, actor, e.School, community.Read); err != nil {
+		return community.Object{}, false, err
+	}
+	if e.State != sdk.StatePublished {
+		return community.Object{}, false, community.ErrNotFound
+	}
+	if err := s.requireTargets(ctx, actor, e); err != nil {
+		return community.Object{}, false, err
+	}
+	return e.Object, true, nil
 }
 
 func (s *Service) transition(tx Tx, actor community.Principal, old Entry, state sdk.State, action string) error {
@@ -211,21 +203,19 @@ func (s *Service) ApplyDecision(ctx context.Context, actor community.Principal, 
 
 // AuthorizeMedia rechecks the owning business record for every media read.
 func (s *Service) AuthorizeMedia(ctx context.Context, actor community.Principal, id, version string, mediaRevision int64) error {
-	return s.repo.Transaction(ctx, func(tx Tx) error {
-		e, err := tx.Entry(EntryKind(id), "", id, false)
-		if err != nil {
-			return err
-		}
-		if err := s.authorize(ctx, actor, e.School, community.Read); err != nil {
-			return err
-		}
-		ok, err := s.canView(ctx, actor, e)
-		if err != nil {
-			return err
-		}
-		if !ok || e.MediaRevision != mediaRevision || !slices.Contains(e.Images, version) {
-			return community.ErrNotFound
-		}
-		return s.checkParents(ctx, tx, actor, e)
-	})
+	e, err := s.readObject(ctx, id)
+	if err != nil {
+		return err
+	}
+	if err := s.authorize(ctx, actor, e.School, community.Read); err != nil {
+		return err
+	}
+	ok, err := s.canView(ctx, actor, e)
+	if err != nil {
+		return err
+	}
+	if !ok || e.MediaRevision != mediaRevision || !slices.Contains(e.Images, version) {
+		return community.ErrNotFound
+	}
+	return s.requireTargets(ctx, actor, e)
 }

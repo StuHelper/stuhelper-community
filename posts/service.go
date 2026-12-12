@@ -23,7 +23,7 @@ type Service struct {
 }
 
 func New(repo Repository, host community.HostPorts) (*Service, error) {
-	syncer, err := NewBoyaSynchronizer(repo)
+	syncer, err := NewBoyaSynchronizer(repo, host.BoyaImageOrigins)
 	if err != nil {
 		return nil, err
 	}
@@ -146,10 +146,6 @@ func (s *Service) authorize(ctx context.Context, actor community.Principal, scho
 	return s.host.Authorizer.Authorize(ctx, actor, action, school)
 }
 
-func (s *Service) AuthorizeRead(ctx context.Context, actor community.Principal, school string) error {
-	return s.authorize(ctx, actor, school, community.Read)
-}
-
 func (s *Service) moderator(ctx context.Context, actor community.Principal, school string) (bool, error) {
 	err := s.authorize(ctx, actor, school, community.Moderate)
 	if errors.Is(err, community.ErrForbidden) {
@@ -171,6 +167,18 @@ func (s *Service) canView(ctx context.Context, actor community.Principal, e Entr
 	return false, nil
 }
 
+func loadBoyaVisibility(tx Tx, e *Entry) error {
+	if e.ParentID == "" {
+		return nil
+	}
+	_, err := publishedCourse(tx, e.School, e.ParentID)
+	if errors.Is(err, community.ErrNotFound) {
+		e.TargetUnavailable = true
+		return nil
+	}
+	return err
+}
+
 func (s *Service) targetVisible(ctx context.Context, tx Tx, actor community.Principal, school string, ref sdk.LinkedTarget) (bool, error) {
 	if ref.Kind == sdk.LinkedTargetKindBoyaCourse {
 		course, err := tx.Course(school, ref.Id, false)
@@ -179,7 +187,8 @@ func (s *Service) targetVisible(ctx context.Context, tx Tx, actor community.Prin
 		}
 		return course.State == sdk.BoyaCourseStatePublished, err
 	}
-	return s.host.References.Visible(ctx, actor, school, ref)
+	visible, err := s.host.References.VisibleTargets(ctx, actor, school, []sdk.LinkedTarget{ref})
+	return visible[ref], err
 }
 
 func (s *Service) targetsVisible(ctx context.Context, tx Tx, actor community.Principal, e Entry) (bool, error) {
@@ -251,6 +260,9 @@ func mutate[T any](ctx context.Context, s *Service, key ReceiptKey, action, id s
 		return out, err
 	}
 	err = s.repo.Transaction(ctx, func(tx Tx) error {
+		if err := tx.RequireOpenOwner(key.Actor); err != nil {
+			return err
+		}
 		if err := tx.LockReceipt(key); err != nil {
 			return err
 		}
