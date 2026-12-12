@@ -36,7 +36,7 @@ type Authorizer interface {
 }
 
 type ProfilePort interface {
-	PublicAuthor(context.Context, Principal) (displayName string, err error)
+	PublicAuthors(context.Context, []Principal) (map[Principal]string, error)
 }
 
 // Object contains trusted facts for media and moderation. It is never an HTTP DTO.

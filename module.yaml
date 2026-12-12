@@ -59,6 +59,7 @@ scenario_tests:
   SOC-02:
     - posts/postgres/community_test.go#TestRepeatedReactionsAreAtomic
   SOC-03:
+    - posts/postgres/community_test.go#TestListAuthorsBatchOnlyVisibleSignedOwners
     - posts/postgres/community_test.go#TestClosurePreservesDiscussionAndRetiresPrivateMaterial
     - posts/postgres/community_test.go#TestAnonymousRepliesDoNotExposeAccountIdentity
   SOC-04:

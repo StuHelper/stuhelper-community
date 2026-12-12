@@ -252,15 +252,11 @@ func (s *Service) ListBoyaMaterials(ctx context.Context, actor community.Princip
 	if !validID(id) {
 		return sdk.BoyaMaterialPage{}, community.ErrInput
 	}
-	items, next, err := listEntries(ctx, s, actor, community.BoyaMaterial, PageFilter{School: p.SchoolId, ParentID: id}, p.Cursor, p.Limit,
+	items, next, err := listEntries(ctx, s, actor, community.BoyaMaterial, PageFilter{School: p.SchoolId, ParentID: id}, p.Cursor, p.Limit, func(v *sdk.BoyaMaterial) *sdk.Author { return &v.Author },
 		func(tx Tx) error {
 			_, err := publishedCourse(tx, p.SchoolId, id)
 			return err
 		}, func(_ Tx, e Entry) (sdk.BoyaMaterial, bool, error) {
-			a, err := s.authorView(ctx, actor, e)
-			if err != nil {
-				return sdk.BoyaMaterial{}, false, err
-			}
 			checkIn, err := s.boyaAttachmentView(ctx, actor, e.Object, e.CheckInAttachment)
 			if err != nil {
 				return sdk.BoyaMaterial{}, false, err
@@ -270,7 +266,7 @@ func (s *Service) ListBoyaMaterials(ctx context.Context, actor community.Princip
 				Id: e.ID, SchoolId: e.School, BoyaCourseId: e.ParentID,
 				Title: &e.Title, Description: &e.Body, Tags: &e.Tags,
 				CheckInAttachment: checkIn, CheckOutAttachment: checkOut,
-				Anonymous: &e.Anonymous, Author: a, State: e.State, Revision: e.Revision, CreatedAt: e.CreatedAt,
+				Anonymous: &e.Anonymous, State: e.State, Revision: e.Revision, CreatedAt: e.CreatedAt,
 				AttendanceTags: e.AttendanceTags,
 			}, true, err
 		})

@@ -51,26 +51,47 @@ func pageLimit(in *int, lim community.Limits) (int, error) {
 	return *in, nil
 }
 
-func (s *Service) authorView(ctx context.Context, actor community.Principal, e Entry) (sdk.Author, error) {
-	out := sdk.Author{Anonymous: e.Anonymous, IsViewer: actor == e.Owner}
-	if e.Anonymous {
-		out.DisplayId = new("anonymous-" + e.ID)
-		out.DisplayName = "匿名用户"
-		return out, nil
+// Resolve names after the community transaction releases its connection.
+// Anonymous, closed and hidden rows never enter the profile lookup.
+func (s *Service) fillAuthors(ctx context.Context, actor community.Principal, entries []Entry, at func(int) *sdk.Author) error {
+	indices := make(map[community.Principal][]int)
+	var owners []community.Principal
+	for i, e := range entries {
+		out := at(i)
+		if out == nil {
+			continue
+		}
+		out.Anonymous, out.IsViewer = e.Anonymous, actor == e.Owner
+		switch {
+		case e.Anonymous:
+			out.DisplayId = new("anonymous-" + e.ID)
+			out.DisplayName = "匿名用户"
+		case e.Owner.Issuer == "":
+			out.DisplayName = e.Owner.Subject
+		default:
+			if _, ok := indices[e.Owner]; !ok {
+				owners = append(owners, e.Owner)
+			}
+			indices[e.Owner] = append(indices[e.Owner], i)
+		}
 	}
-	if e.Owner.Issuer == "" {
-		out.DisplayName = e.Owner.Subject
-		return out, nil
+	if len(owners) == 0 {
+		return nil
 	}
-	name, err := s.host.Profiles.PublicAuthor(ctx, e.Owner)
+	names, err := s.host.Profiles.PublicAuthors(ctx, owners)
 	if err != nil {
-		return out, err
+		return err
 	}
-	if !validText(name, 1, 128) {
-		return out, community.ErrUnavailable
+	for owner, rows := range indices {
+		name := names[owner]
+		if !validText(name, 1, 128) {
+			return community.ErrUnavailable
+		}
+		for _, i := range rows {
+			at(i).DisplayName = name
+		}
 	}
-	out.DisplayName = name
-	return out, nil
+	return nil
 }
 
 func (s *Service) imageView(ctx context.Context, actor community.Principal, e Entry) ([]string, error) {
@@ -91,10 +112,6 @@ func (s *Service) postView(ctx context.Context, tx Tx, actor community.Principal
 		out.UnavailableReason = new(sdk.LinkedTargetUnavailable)
 		return out, nil
 	}
-	author, err := s.authorView(ctx, actor, e)
-	if err != nil {
-		return out, err
-	}
 	images, err := s.imageView(ctx, actor, e)
 	if err != nil {
 		return out, err
@@ -104,7 +121,7 @@ func (s *Service) postView(ctx context.Context, tx Tx, actor community.Principal
 		return out, err
 	}
 	out.Title, out.Body, out.Tags, out.Images = &e.Title, &e.Body, &e.Tags, &images
-	out.Author, out.Anonymous, out.LinkedTarget = &author, &e.Anonymous, e.Target
+	out.Author, out.Anonymous, out.LinkedTarget = &sdk.Author{}, &e.Anonymous, e.Target
 	out.LikeCount, out.CollectCount, out.CommentCount = &e.LikeCount, &e.CollectCount, &e.CommentCount
 	out.Liked, out.Collected = &liked, &collected
 	if e.Aid != nil {
@@ -125,8 +142,10 @@ func (s *Service) GetPost(ctx context.Context, actor community.Principal, school
 	if !validID(id) {
 		return out, community.ErrInput
 	}
+	var e Entry
 	err := s.repo.Transaction(ctx, func(tx Tx) error {
-		e, err := tx.Entry(community.Post, school, id, false)
+		var err error
+		e, err = tx.Entry(community.Post, school, id, false)
 		if err != nil {
 			return err
 		}
@@ -140,11 +159,14 @@ func (s *Service) GetPost(ctx context.Context, actor community.Principal, school
 		out, err = s.postView(ctx, tx, actor, e)
 		return err
 	})
+	if err == nil {
+		err = s.fillAuthors(ctx, actor, []Entry{e}, func(int) *sdk.Author { return out.Author })
+	}
 	return out, err
 }
 
 func listEntries[T any](ctx context.Context, s *Service, actor community.Principal, kind community.Kind, filter PageFilter, cursor *string, limit *int,
-	parentCheck func(Tx) error, project func(Tx, Entry) (T, bool, error),
+	author func(*T) *sdk.Author, parentCheck func(Tx) error, project func(Tx, Entry) (T, bool, error),
 ) (out []T, next *string, err error) {
 	out = []T{}
 	if err := s.authorize(ctx, actor, filter.School, community.Read); err != nil {
@@ -171,6 +193,7 @@ func listEntries[T any](ctx context.Context, s *Service, actor community.Princip
 	if err != nil {
 		return out, nil, err
 	}
+	var selected []Entry
 	err = s.repo.Transaction(ctx, func(tx Tx) error {
 		if parentCheck != nil {
 			if err := parentCheck(tx); err != nil {
@@ -196,10 +219,14 @@ func listEntries[T any](ctx context.Context, s *Service, actor community.Princip
 			}
 			if visible {
 				out = append(out, item)
+				selected = append(selected, e)
 			}
 		}
 		return nil
 	})
+	if err == nil {
+		err = s.fillAuthors(ctx, actor, selected, func(i int) *sdk.Author { return author(&out[i]) })
+	}
 	return out, next, err
 }
 
@@ -210,7 +237,7 @@ func (s *Service) ListPosts(ctx context.Context, actor community.Principal, p sd
 		(p.Tag != nil && !validTag(*p.Tag)) || (p.Q != nil && !validText(f.Q, 1, 120)) {
 		return sdk.PostPage{}, community.ErrInput
 	}
-	items, next, err := listEntries(ctx, s, actor, community.Post, f, p.Cursor, p.Limit, nil, func(tx Tx, e Entry) (sdk.Post, bool, error) {
+	items, next, err := listEntries(ctx, s, actor, community.Post, f, p.Cursor, p.Limit, func(v *sdk.Post) *sdk.Author { return v.Author }, nil, func(tx Tx, e Entry) (sdk.Post, bool, error) {
 		out, err := s.postView(ctx, tx, actor, e)
 		contentFilter := f.Q != "" || f.Tag != "" || f.Status != ""
 		return out, !contentFilter || out.UnavailableReason == nil, err
@@ -222,13 +249,13 @@ func (s *Service) ListComments(ctx context.Context, actor community.Principal, i
 	if !validID(id) {
 		return sdk.CommentPage{}, community.ErrInput
 	}
-	items, next, err := listEntries(ctx, s, actor, community.Comment, PageFilter{School: p.SchoolId, ParentID: id}, p.Cursor, p.Limit,
+	items, next, err := listEntries(ctx, s, actor, community.Comment, PageFilter{School: p.SchoolId, ParentID: id}, p.Cursor, p.Limit, func(v *sdk.Comment) *sdk.Author { return &v.Author },
 		func(tx Tx) error {
 			_, err := s.publishedParent(ctx, tx, actor, p.SchoolId, id, false)
 			return err
 		}, func(_ Tx, e Entry) (sdk.Comment, bool, error) {
-			a, err := s.authorView(ctx, actor, e)
-			return sdk.Comment{Id: e.ID, PostId: e.ParentID, SchoolId: e.School, Body: e.Body, Anonymous: e.Anonymous, Author: a, State: e.State, Revision: e.Revision, CreatedAt: e.CreatedAt}, true, err
+
+			return sdk.Comment{Id: e.ID, PostId: e.ParentID, SchoolId: e.School, Body: e.Body, Anonymous: e.Anonymous, State: e.State, Revision: e.Revision, CreatedAt: e.CreatedAt}, true, nil
 		})
 	return sdk.CommentPage{Items: items, NextCursor: next}, err
 }

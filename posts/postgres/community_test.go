@@ -33,6 +33,8 @@ var (
 )
 
 type ports struct {
+	authorCalls      int
+	authorOwners     []community.Principal
 	targetVisible    bool
 	unavailable      bool
 	requireSession   bool
@@ -60,8 +62,14 @@ func (p *ports) Authorize(_ context.Context, actor community.Principal, action, 
 	}
 	return nil
 }
-func (*ports) PublicAuthor(context.Context, community.Principal) (string, error) {
-	return "公开昵称", nil
+func (p *ports) PublicAuthors(_ context.Context, owners []community.Principal) (map[community.Principal]string, error) {
+	p.authorCalls++
+	p.authorOwners = append(p.authorOwners, owners...)
+	names := make(map[community.Principal]string, len(owners))
+	for _, o := range owners {
+		names[o] = "公开昵称"
+	}
+	return names, nil
 }
 func (p *ports) ValidateImages(_ context.Context, object community.Object, _ []string) error {
 	if object.Kind == community.BoyaMaterial {
@@ -549,5 +557,45 @@ func TestClosurePreservesDiscussionAndRetiresPrivateMaterial(t *testing.T) {
 	var n int
 	if err = repo.Pool.QueryRow(ctx, "SELECT count(*) FROM community_posts.idempotency_receipts WHERE actor_subject=$1", author.Subject).Scan(&n); err != nil || n != 0 {
 		t.Fatal(n, err)
+	}
+}
+
+func TestListAuthorsBatchOnlyVisibleSignedOwners(t *testing.T) {
+	s, host, _ := fixture(t)
+	input := sdk.CreatePost{Zone: sdk.ZoneSquare, Channel: sdk.ChannelCampus, Title: "Campus", Body: "Body"}
+	post := createPost(t, s, input)
+	for _, key := range []string{"post-a", "post-b"} {
+		if _, err := s.CreatePost(t.Context(), author, school, key, input); err != nil {
+			t.Fatal(err)
+		}
+	}
+	input.Anonymous = new(true)
+	if _, err := s.CreatePost(t.Context(), peer, school, "anon-post", input); err != nil {
+		t.Fatal(err)
+	}
+	host.authorCalls = 0
+	host.authorOwners = nil
+	page, err := s.ListPosts(t.Context(), peer, sdk.ListPostsParams{SchoolId: school})
+	if err != nil || len(page.Items) != 4 {
+		t.Fatalf("list: %v, %d", err, len(page.Items))
+	}
+	if host.authorCalls != 1 || len(host.authorOwners) != 1 || host.authorOwners[0] != author {
+		t.Fatalf("profile calls %d, owners %d", host.authorCalls, len(host.authorOwners))
+	}
+	for _, item := range page.Items {
+		if item.Author == nil || !item.Author.Anonymous && item.Author.DisplayName != "公开昵称" {
+			t.Fatal("author missing")
+		}
+	}
+	for _, key := range []string{"reply-a", "reply-b"} {
+		if _, err := s.CreateComment(t.Context(), peer, school, post.Id, key, sdk.CreateComment{Body: "Reply"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	host.authorCalls = 0
+	host.authorOwners = nil
+	comments, err := s.ListComments(t.Context(), author, post.Id, sdk.ListCommentsParams{SchoolId: school})
+	if err != nil || len(comments.Items) != 2 || host.authorCalls != 1 || len(host.authorOwners) != 1 || host.authorOwners[0] != peer || comments.Items[0].Author.DisplayName != "公开昵称" {
+		t.Fatalf("comments: %v, calls %d", err, host.authorCalls)
 	}
 }
