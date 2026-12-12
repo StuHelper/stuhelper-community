@@ -19,6 +19,7 @@ import (
 	"github.com/StuHelper/stuhelper-community/posts"
 	pg "github.com/StuHelper/stuhelper-community/posts/postgres"
 	"github.com/StuHelper/stuhelper-community/sdk"
+	"github.com/StuHelper/stuhelper-platform/account"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -502,5 +503,51 @@ func TestPostSearchBoundsHiddenRowsAndContinues(t *testing.T) {
 	last, err := s.ListPosts(ctx, peer, params)
 	if err != nil || len(last.Items) != 1 || last.Items[0].Id != visible.Id || last.NextCursor != nil {
 		t.Fatalf("lost visible result: %+v, %v", last, err)
+	}
+}
+
+func TestClosurePreservesDiscussionAndRetiresPrivateMaterial(t *testing.T) {
+	s, _, repo := fixture(t)
+	ctx := t.Context()
+	const closure = "22222222-2222-4222-8222-222222222222"
+	input := sdk.CreatePost{Zone: sdk.ZoneSquare, Channel: sdk.ChannelCampus, Title: "Discussion", Body: "Original", Images: &[]string{"img-1"}}
+	post := createPost(t, s, input)
+	if _, err := s.CreateComment(ctx, author, school, post.Id, "private-reply", sdk.CreateComment{Body: "Reply", Anonymous: new(true)}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.CreateComment(ctx, author, school, post.Id, "named-reply", sdk.CreateComment{Body: "Reply"}); err != nil {
+		t.Fatal(err)
+	}
+	sale, err := s.CreatePost(ctx, author, school, "sale-key", sdk.CreatePost{Zone: sdk.ZoneSquare, Channel: sdk.ChannelMarket, Title: "Sale", Body: "Private contact"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if err = s.CloseOwner(ctx, author, closure); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, err := s.GetPost(ctx, peer, school, post.Id)
+	if err != nil || got.Body == nil || *got.Body != "Original" || got.Images == nil || len(*got.Images) != 0 || got.Author == nil || got.Author.DisplayName != account.ClosedNickname(closure) || got.Revision != post.Revision+1 {
+		t.Fatalf("retained post: %+v %v", got, err)
+	}
+	comments, err := s.ListComments(ctx, peer, post.Id, sdk.ListCommentsParams{SchoolId: school})
+	if err != nil || len(comments.Items) != 2 {
+		t.Fatal(comments, err)
+	}
+	for _, item := range comments.Items {
+		if item.Author.Anonymous == (item.Author.DisplayName == got.Author.DisplayName) {
+			t.Fatal("incorrect attribution", item.Author)
+		}
+	}
+	if _, err = s.GetPost(ctx, peer, school, sale.Id); !errors.Is(err, community.ErrNotFound) {
+		t.Fatal("market post", err)
+	}
+	if _, err = s.CreatePost(ctx, author, school, "new-key", input); !errors.Is(err, community.ErrForbidden) {
+		t.Fatal("new post", err)
+	}
+	var n int
+	if err = repo.Pool.QueryRow(ctx, "SELECT count(*) FROM community_posts.idempotency_receipts WHERE actor_subject=$1", author.Subject).Scan(&n); err != nil || n != 0 {
+		t.Fatal(n, err)
 	}
 }

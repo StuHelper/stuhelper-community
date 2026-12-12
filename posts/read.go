@@ -58,6 +58,10 @@ func (s *Service) authorView(ctx context.Context, actor community.Principal, e E
 		out.DisplayName = "匿名用户"
 		return out, nil
 	}
+	if e.Owner.Issuer == "" {
+		out.DisplayName = e.Owner.Subject
+		return out, nil
+	}
 	name, err := s.host.Profiles.PublicAuthor(ctx, e.Owner)
 	if err != nil {
 		return out, err

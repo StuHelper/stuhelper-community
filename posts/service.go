@@ -251,6 +251,9 @@ func mutate[T any](ctx context.Context, s *Service, key ReceiptKey, action, id s
 		return out, err
 	}
 	err = s.repo.Transaction(ctx, func(tx Tx) error {
+		if err := tx.RequireOpenOwner(key.Actor); err != nil {
+			return err
+		}
 		if err := tx.LockReceipt(key); err != nil {
 			return err
 		}

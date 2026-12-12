@@ -126,7 +126,7 @@ func (s *Service) deliver(ctx context.Context, event Event) error {
 			return err
 		}
 	}
-	if !event.Notify || s.host.Notifications == nil || item.State != sdk.StatePublished || post.State != sdk.StatePublished || item.Owner == post.Owner {
+	if post.Owner.Issuer == "" || !event.Notify || s.host.Notifications == nil || item.State != sdk.StatePublished || post.State != sdk.StatePublished || item.Owner == post.Owner {
 		return nil
 	}
 	if err := s.authorize(ctx, post.Owner, post.School, community.Read); err != nil {
