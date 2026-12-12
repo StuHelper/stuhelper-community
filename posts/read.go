@@ -161,7 +161,7 @@ func listEntries[T any](ctx context.Context, s *Service, actor community.Princip
 	if err != nil {
 		return out, nil, err
 	}
-	filter.Before, filter.BeforeID, filter.Limit = value(scopedCursor.At), scopedCursor.ID, size+1
+	filter.Before, filter.BeforeID, filter.Limit = value(scopedCursor.At), scopedCursor.ID, size+2
 	filter.Actor = actor
 	filter.Moderator, err = s.moderator(ctx, actor, filter.School)
 	if err != nil {
@@ -173,33 +173,28 @@ func listEntries[T any](ctx context.Context, s *Service, actor community.Princip
 				return err
 			}
 		}
-		var lastVisible Entry
-		for {
-			entries, err := tx.ListEntries(kind, filter)
+		// One bounded read. A spare candidate can replace a hidden row, and
+		// the last row is lookahead only. Resume after the last examined row
+		// even when the entire window is hidden.
+		entries, err := tx.ListEntries(kind, filter)
+		if err != nil {
+			return err
+		}
+		for i, e := range entries {
+			if len(out) == size || i == size+1 {
+				last := entries[i-1]
+				next = scopedCursor.next(&last.CreatedAt, last.ID)
+				break
+			}
+			item, visible, err := project(tx, e)
 			if err != nil {
 				return err
 			}
-			for _, e := range entries {
-				item, visible, err := project(tx, e)
-				if err != nil {
-					return err
-				}
-				if !visible {
-					continue
-				}
-				if len(out) == size {
-					next = scopedCursor.next(&lastVisible.CreatedAt, lastVisible.ID)
-					return nil
-				}
+			if visible {
 				out = append(out, item)
-				lastVisible = e
 			}
-			if len(entries) < filter.Limit {
-				return nil
-			}
-			after := entries[len(entries)-1]
-			filter.Before, filter.BeforeID = after.CreatedAt, after.ID
 		}
+		return nil
 	})
 	return out, next, err
 }

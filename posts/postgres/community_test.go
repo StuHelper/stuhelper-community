@@ -479,3 +479,28 @@ func TestCommunityHTTPReportRoutesAndAdmission(t *testing.T) {
 	// Unauthorized request with matching ETag MUST still return 401.
 	call(http.MethodGet, prefix+"/boya/courses"+scope, "", "", boyaETag, false, http.StatusUnauthorized)
 }
+
+func TestPostSearchBoundsHiddenRowsAndContinues(t *testing.T) {
+	s, host, _ := fixture(t)
+	ctx := t.Context()
+	input := sdk.CreatePost{Zone: sdk.ZoneSquare, Channel: sdk.ChannelCampus, Title: "Visible", Body: "search-sample"}
+	visible := createPost(t, s, input)
+	input.Channel = sdk.ChannelResource
+	input.LinkedTarget = &sdk.LinkedTarget{Id: "sample-resource", Kind: sdk.LinkedTargetKindResource}
+	for _, key := range []string{"second-post", "third-post"} {
+		if _, err := s.CreatePost(ctx, author, school, key, input); err != nil {
+			t.Fatal(err)
+		}
+	}
+	host.targetVisible = false
+	params := sdk.ListPostsParams{SchoolId: school, Q: new("search-sample"), Limit: new(1)}
+	first, err := s.ListPosts(ctx, peer, params)
+	if err != nil || len(first.Items) != 0 || first.NextCursor == nil {
+		t.Fatalf("expected bounded scan with continuation: %+v, %v", first, err)
+	}
+	params.Cursor = first.NextCursor
+	last, err := s.ListPosts(ctx, peer, params)
+	if err != nil || len(last.Items) != 1 || last.Items[0].Id != visible.Id || last.NextCursor != nil {
+		t.Fatalf("lost visible result: %+v, %v", last, err)
+	}
+}

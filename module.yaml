@@ -54,6 +54,7 @@ scenario_tests:
   CACHE-L3-ETAG-01:
     - httpapi/handler_test.go#TestSchoolSummaryL3CoalescingLiveAuthAndConditionalETag
   SOC-01:
+    - posts/postgres/community_test.go#TestPostSearchBoundsHiddenRowsAndContinues
     - posts/postgres/community_test.go#TestLinkedTargetRemovalRedactsFeedAndSearch
   SOC-02:
     - posts/postgres/community_test.go#TestRepeatedReactionsAreAtomic
