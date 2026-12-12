@@ -18,11 +18,6 @@ import (
 	"github.com/StuHelper/stuhelper-platform/transport"
 )
 
-var (
-	ErrUnauthenticated = errors.New("unauthenticated")
-	ErrForbidden       = errors.New("forbidden")
-)
-
 // SchoolOverview aggregates per-school community counts for conditional read endpoints.
 // Fields are populated strictly according to the caller's authorized capabilities.
 type SchoolOverview struct {
@@ -97,10 +92,10 @@ func writeError(w http.ResponseWriter, r *http.Request, status int, code, detail
 }
 
 func classifyAuthError(err error) (int, string, string) {
-	if errors.Is(err, ErrForbidden) {
+	if errors.Is(err, community.ErrForbidden) {
 		return http.StatusForbidden, "forbidden", "access denied"
 	}
-	if errors.Is(err, ErrUnauthenticated) {
+	if errors.Is(err, community.ErrUnauthenticated) {
 		return http.StatusUnauthorized, "unauthenticated", "authentication required"
 	}
 	return http.StatusServiceUnavailable, "module_unavailable", "authorization check unavailable"
@@ -124,13 +119,13 @@ func (h *Handler) handleSchoolSummary(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	postsErr := h.Authorizer.Authorize(r.Context(), principal, "community.posts.read", schoolID)
-	if postsErr != nil && !errors.Is(postsErr, ErrForbidden) {
+	if postsErr != nil && !errors.Is(postsErr, community.ErrForbidden) {
 		status, code, detail := classifyAuthError(postsErr)
 		writeError(w, r, status, code, detail)
 		return
 	}
 	chatErr := h.Authorizer.Authorize(r.Context(), principal, "community.chat.read", schoolID)
-	if chatErr != nil && !errors.Is(chatErr, ErrForbidden) {
+	if chatErr != nil && !errors.Is(chatErr, community.ErrForbidden) {
 		status, code, detail := classifyAuthError(chatErr)
 		writeError(w, r, status, code, detail)
 		return
