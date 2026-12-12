@@ -263,6 +263,7 @@ export interface components {
             status: number;
             detail?: string;
             code: string;
+            request_id: string;
         };
         /** @enum {string} */
         Zone: "square" | "mutual_aid";
@@ -660,7 +661,9 @@ export interface operations {
                 /** @description 在当前可见内容中按标题和正文查询。 */
                 q?: string;
             };
-            header?: never;
+            header?: {
+                "If-None-Match"?: string;
+            };
             path?: never;
             cookie?: never;
         };
@@ -669,11 +672,22 @@ export interface operations {
             /** @description 操作成功。 */
             200: {
                 headers: {
+                    ETag?: string;
+                    "Cache-Control"?: string;
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": components["schemas"]["PostPage"];
                 };
+            };
+            /** @description The authorized representation has not changed. */
+            304: {
+                headers: {
+                    ETag?: string;
+                    "Cache-Control"?: string;
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             400: components["responses"]["InvalidInput"];
             401: components["responses"]["Unauthenticated"];
@@ -727,7 +741,9 @@ export interface operations {
                 /** @description 运行时核验当前用户在该学校的校园资格。 */
                 school_id: components["parameters"]["SchoolID"];
             };
-            header?: never;
+            header?: {
+                "If-None-Match"?: string;
+            };
             path: {
                 id: string;
             };
@@ -738,11 +754,22 @@ export interface operations {
             /** @description 操作成功。 */
             200: {
                 headers: {
+                    ETag?: string;
+                    "Cache-Control"?: string;
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": components["schemas"]["Post"];
                 };
+            };
+            /** @description The authorized representation has not changed. */
+            304: {
+                headers: {
+                    ETag?: string;
+                    "Cache-Control"?: string;
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             400: components["responses"]["InvalidInput"];
             401: components["responses"]["Unauthenticated"];
@@ -977,7 +1004,9 @@ export interface operations {
                 /** @description 页大小上限。 */
                 limit?: components["parameters"]["Limit"];
             };
-            header?: never;
+            header?: {
+                "If-None-Match"?: string;
+            };
             path: {
                 id: string;
             };
@@ -988,11 +1017,22 @@ export interface operations {
             /** @description 操作成功。 */
             200: {
                 headers: {
+                    ETag?: string;
+                    "Cache-Control"?: string;
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": components["schemas"]["CommentPage"];
                 };
+            };
+            /** @description The authorized representation has not changed. */
+            304: {
+                headers: {
+                    ETag?: string;
+                    "Cache-Control"?: string;
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             400: components["responses"]["InvalidInput"];
             401: components["responses"]["Unauthenticated"];
@@ -1210,7 +1250,9 @@ export interface operations {
                 starts_from?: string;
                 starts_before?: string;
             };
-            header?: never;
+            header?: {
+                "If-None-Match"?: string;
+            };
             path?: never;
             cookie?: never;
         };
@@ -1219,11 +1261,22 @@ export interface operations {
             /** @description 操作成功。 */
             200: {
                 headers: {
+                    ETag?: string;
+                    "Cache-Control"?: string;
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": components["schemas"]["BoyaCoursePage"];
                 };
+            };
+            /** @description The authorized representation has not changed. */
+            304: {
+                headers: {
+                    ETag?: string;
+                    "Cache-Control"?: string;
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             400: components["responses"]["InvalidInput"];
             401: components["responses"]["Unauthenticated"];
@@ -1240,7 +1293,9 @@ export interface operations {
                 /** @description 运行时核验当前用户在该学校的校园资格。 */
                 school_id: components["parameters"]["SchoolID"];
             };
-            header?: never;
+            header?: {
+                "If-None-Match"?: string;
+            };
             path: {
                 id: string;
             };
@@ -1251,11 +1306,22 @@ export interface operations {
             /** @description 操作成功。 */
             200: {
                 headers: {
+                    ETag?: string;
+                    "Cache-Control"?: string;
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": components["schemas"]["BoyaCourse"];
                 };
+            };
+            /** @description The authorized representation has not changed. */
+            304: {
+                headers: {
+                    ETag?: string;
+                    "Cache-Control"?: string;
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             400: components["responses"]["InvalidInput"];
             401: components["responses"]["Unauthenticated"];
@@ -1276,7 +1342,9 @@ export interface operations {
                 /** @description 页大小上限。 */
                 limit?: components["parameters"]["Limit"];
             };
-            header?: never;
+            header?: {
+                "If-None-Match"?: string;
+            };
             path: {
                 id: string;
             };
@@ -1287,11 +1355,22 @@ export interface operations {
             /** @description 操作成功。 */
             200: {
                 headers: {
+                    ETag?: string;
+                    "Cache-Control"?: string;
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": components["schemas"]["BoyaMaterialPage"];
                 };
+            };
+            /** @description The authorized representation has not changed. */
+            304: {
+                headers: {
+                    ETag?: string;
+                    "Cache-Control"?: string;
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             400: components["responses"]["InvalidInput"];
             401: components["responses"]["Unauthenticated"];

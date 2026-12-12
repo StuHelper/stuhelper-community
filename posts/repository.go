@@ -37,7 +37,7 @@ type Entry struct {
 	Target                                *sdk.LinkedTarget
 	Aid                                   *sdk.MutualAidInput
 	LikeCount, CollectCount, CommentCount int
-	Liked, Collected                      bool
+	Liked, Collected, TargetUnavailable   bool
 	AttendanceTags                        []sdk.BoyaAttendanceTag
 	CheckInAttachment, CheckOutAttachment BoyaAttachment
 }

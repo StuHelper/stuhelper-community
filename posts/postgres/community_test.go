@@ -33,6 +33,7 @@ var (
 )
 
 type ports struct {
+	observe          func(string)
 	authorCalls      int
 	authorOwners     []community.Principal
 	targetVisible    bool
@@ -41,7 +42,7 @@ type ports struct {
 	boyaPending      bool
 	validatedBoya    int
 	missingBoyaImage string
-	boyaImageReads   [][]string
+	boyaImageReads   []community.ImageReference
 	boyaMediaChanges []community.MediaChange
 	notes            []community.ReplyNotice
 	reviews          []community.Object
@@ -63,6 +64,9 @@ func (p *ports) Authorize(_ context.Context, actor community.Principal, action, 
 	return nil
 }
 func (p *ports) PublicAuthors(_ context.Context, owners []community.Principal) (map[community.Principal]string, error) {
+	if p.observe != nil {
+		p.observe("authors")
+	}
 	p.authorCalls++
 	p.authorOwners = append(p.authorOwners, owners...)
 	names := make(map[community.Principal]string, len(owners))
@@ -77,15 +81,19 @@ func (p *ports) ValidateImages(_ context.Context, object community.Object, _ []s
 	}
 	return nil
 }
-func (p *ports) ReadImages(_ context.Context, _ community.Principal, object community.Object, ids []string) ([]string, error) {
-	if object.Kind != community.BoyaMaterial {
-		return ids, nil
+func (p *ports) ReadImages(_ context.Context, _ community.Principal, images []community.ImageReference) (map[community.ImageReference]string, error) {
+	if p.observe != nil {
+		p.observe("media")
 	}
-	p.boyaImageReads = append(p.boyaImageReads, ids)
-	var refs []string
-	for _, id := range ids {
-		if id != p.missingBoyaImage {
-			refs = append(refs, "ref-"+id)
+	refs := make(map[community.ImageReference]string, len(images))
+	for _, image := range images {
+		if image.Kind != community.BoyaMaterial {
+			refs[image] = image.VersionID
+			continue
+		}
+		p.boyaImageReads = append(p.boyaImageReads, image)
+		if image.VersionID != p.missingBoyaImage {
+			refs[image] = "ref-" + image.VersionID
 		}
 	}
 	return refs, nil
@@ -96,8 +104,15 @@ func (p *ports) SyncImages(_ context.Context, change community.MediaChange) erro
 	}
 	return nil
 }
-func (p *ports) Visible(context.Context, community.Principal, string, sdk.LinkedTarget) (bool, error) {
-	return p.targetVisible, nil
+func (p *ports) VisibleTargets(_ context.Context, _ community.Principal, _ string, targets []sdk.LinkedTarget) (map[sdk.LinkedTarget]bool, error) {
+	if p.observe != nil {
+		p.observe("targets")
+	}
+	out := map[sdk.LinkedTarget]bool{}
+	for _, target := range targets {
+		out[target] = p.targetVisible
+	}
+	return out, nil
 }
 func (p *ports) Check(_ context.Context, _, kind, title, _ string) (string, error) {
 	if title == "禁止样例" {
@@ -212,6 +227,7 @@ func fixture(t *testing.T) (*posts.Service, *ports, *pg.Repository) {
 	}
 	service, err := posts.New(repo, community.HostPorts{
 		Authorizer: host, Profiles: host, Media: host, References: host, Moderation: host, Notifications: host,
+		BoyaImageOrigins: map[string]string{school: "https://boya.invalid"},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -597,5 +613,160 @@ func TestListAuthorsBatchOnlyVisibleSignedOwners(t *testing.T) {
 	comments, err := s.ListComments(t.Context(), author, post.Id, sdk.ListCommentsParams{SchoolId: school})
 	if err != nil || len(comments.Items) != 2 || host.authorCalls != 1 || len(host.authorOwners) != 1 || host.authorOwners[0] != peer || comments.Items[0].Author.DisplayName != "公开昵称" {
 		t.Fatalf("comments: %v, calls %d", err, host.authorCalls)
+	}
+}
+
+func TestCommunityPageReadsBatchOutsideTransaction(t *testing.T) {
+	s, host, repo := fixture(t)
+	ctx := t.Context()
+	input := sdk.CreatePost{Zone: sdk.ZoneSquare, Channel: sdk.ChannelResource, Title: "course", Body: "content",
+		Images: &[]string{"image-a", "image-b"}, LinkedTarget: &sdk.LinkedTarget{Id: "shared-resource", Kind: sdk.LinkedTargetKindResource}}
+	post := createPost(t, s, input)
+	input.Anonymous = new(true)
+	if _, err := s.CreatePost(ctx, peer, school, "second", input); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.CreateComment(ctx, peer, school, post.Id, "reply", sdk.CreateComment{Body: "visible"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.SetReaction(ctx, peer, school, post.Id, "like", posts.Like, true); err != nil {
+		t.Fatal(err)
+	}
+	calls := map[string]int{}
+	host.observe = func(port string) {
+		calls[port]++
+		if repo.Pool.Stat().AcquiredConns() != 0 {
+			t.Errorf("%s read while holding community connection", port)
+		}
+	}
+	page, err := s.ListPosts(ctx, peer, sdk.ListPostsParams{SchoolId: school})
+	if err != nil || len(page.Items) != 2 || calls["targets"] != 1 || calls["media"] != 1 || calls["authors"] != 1 {
+		t.Fatalf("calls=%v page=%+v err=%v", calls, page, err)
+	}
+	anon := page.Items[0].Author
+	if anon == nil || !anon.IsViewer || !anon.Anonymous || anon.DisplayId == nil || anon.DisplayName != *anon.DisplayId || !*page.Items[1].Liked || *page.Items[1].Collected {
+		t.Fatalf("anonymous or reaction mismatch: %+v", page.Items)
+	}
+	other, err := s.ListPosts(ctx, author, sdk.ListPostsParams{SchoolId: school})
+	if err != nil || len(other.Items) != 2 || *other.Items[1].Liked || *other.Items[1].Collected {
+		t.Fatalf("another viewer inherited reactions: %+v, %v", other, err)
+	}
+	clear(calls)
+	if _, err := s.GetPost(ctx, peer, school, post.Id); err != nil || calls["targets"] != 1 || calls["media"] != 1 {
+		t.Fatalf("detail=%v err=%v", calls, err)
+	}
+	clear(calls)
+	if _, err := s.ListComments(ctx, peer, post.Id, sdk.ListCommentsParams{SchoolId: school}); err != nil || calls["targets"] != 1 || calls["authors"] != 1 {
+		t.Fatalf("comments=%v err=%v", calls, err)
+	}
+	clear(calls)
+	host.targetVisible = false
+	page, err = s.ListPosts(ctx, peer, sdk.ListPostsParams{SchoolId: school})
+	if err != nil || len(page.Items) != 2 || calls["targets"] != 1 || len(calls) != 1 || page.Items[0].Author != nil || page.Items[1].Images != nil {
+		t.Fatalf("redaction calls=%v page=%+v err=%v", calls, page, err)
+	}
+	if _, err := s.ListComments(ctx, peer, post.Id, sdk.ListCommentsParams{SchoolId: school}); !errors.Is(err, community.ErrNotFound) || len(calls) != 1 {
+		t.Fatalf("denied comments=%v err=%v", calls, err)
+	}
+}
+
+func TestCommunityConditionalGETRechecksAllRoutes(t *testing.T) {
+	s, host, _ := fixture(t)
+	ctx := t.Context()
+	post := createPost(t, s, sdk.CreatePost{Title: "read", Body: "before", Zone: sdk.ZoneSquare, Channel: sdk.ChannelCampus})
+	rows, err := s.UpsertBoyaCourses(ctx, school, time.Now(), []sdk.BoyaCourse{{ExternalId: "sample-1", CourseName: "new", State: sdk.BoyaCourseStatePublished}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	course := rows[0].Id
+	host.requireSession = true
+	h := httpapi.New(s, host)
+	request := func(path, tag string, authenticated bool, want int) string {
+		t.Helper()
+		route, query, _ := strings.Cut(path, "?")
+		r := httptest.NewRequest(http.MethodGet, httpapi.Prefix+route+"?school_id="+school+"&"+query, nil)
+		if tag != "" {
+			r.Header.Set("If-None-Match", tag)
+		}
+		if authenticated {
+			r.Header.Set("Authorization", "Bearer test")
+		}
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		if w.Code != want {
+			t.Fatalf("%s status=%d want=%d %s", path, w.Code, want, w.Body.String())
+		}
+		etag := w.Header().Get("ETag")
+		if want >= 400 {
+			var problem struct {
+				Code, Title, Type string
+				Status            int
+			}
+			if etag != "" || w.Header().Get("Cache-Control") != "no-store" || w.Header().Get("Content-Type") != "application/problem+json" || json.Unmarshal(w.Body.Bytes(), &problem) != nil || problem.Code == "" || problem.Title == "" || problem.Type == "" || problem.Status != want {
+				t.Fatalf("problem %s %v %s", path, w.Header(), w.Body.String())
+			}
+		} else if w.Header().Get("Cache-Control") != "private, no-cache" || !strings.HasPrefix(etag, "\"") || (want == 304 && (w.Body.Len() != 0 || tag != etag)) || (want == 200 && (w.Body.Len() == 0 || tag == etag)) {
+			t.Fatalf("%s conditional %v %s", path, w.Header(), w.Body.String())
+		}
+		return etag
+	}
+	tags := map[string]string{}
+	for _, path := range []string{"/posts", "/posts/" + post.Id, "/posts/" + post.Id + "/comments", "/boya/courses", "/boya/courses/" + course, "/boya/courses/" + course + "/materials"} {
+		tags[path] = request(path, "", true, 200)
+		request(path, tags[path], true, 304)
+		request(path, tags[path], false, 401)
+	}
+	if _, err = s.CreateComment(ctx, peer, school, post.Id, "reply", sdk.CreateComment{Body: "Changed"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = s.CreateBoyaMaterial(ctx, peer, school, course, "attendance", sdk.CreateBoyaMaterial{AttendanceTags: []sdk.BoyaAttendanceTag{{Method: sdk.Self, Stages: []sdk.BoyaAttendanceStage{sdk.CheckIn}}}}); err != nil {
+		t.Fatal(err)
+	}
+	for path, tag := range tags {
+		request(path, tag, true, 200)
+	}
+	request("/boya/courses?limit=0", "*", true, 400)
+	request("/boya/courses/missing", "*", true, 404)
+}
+
+func TestCommunityNotificationAndMediaTargetsOutsideTransaction(t *testing.T) {
+	s, host, repo := fixture(t)
+	ctx := t.Context()
+	post := createPost(t, s, sdk.CreatePost{Title: "headline", Body: "text", Zone: sdk.ZoneSquare, Channel: sdk.ChannelResource,
+		Images: &[]string{"photo"}, LinkedTarget: &sdk.LinkedTarget{Id: "resource", Kind: sdk.LinkedTargetKindResource}})
+	reply, err := s.CreateComment(ctx, peer, school, post.Id, "reply", sdk.CreateComment{Body: "Comment"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	calls := 0
+	host.observe = func(port string) {
+		if port == "targets" {
+			calls++
+			if repo.Pool.Stat().AcquiredConns() != 0 {
+				t.Errorf("community connection held during lookup")
+			}
+		}
+	}
+	refs := []posts.NotificationReference{{Kind: community.Post, ID: post.Id}, {Kind: community.Comment, ID: reply.Id}}
+	out, err := s.NotificationTitles(ctx, peer, refs)
+	if err != nil || len(out) != 2 || out[reply.Id].Title != "headline" || calls != 1 {
+		t.Errorf("out=%v calls=%v err=%v", out, calls, err)
+	}
+	if err := s.AuthorizeMedia(ctx, peer, post.Id, "photo", 1); err != nil {
+		t.Fatal(err)
+	}
+	if _, visible, err := s.InspectModeration(ctx, peer, post.Id); err != nil || !visible {
+		t.Fatal(visible, err)
+	}
+	host.targetVisible = false
+	out, err = s.NotificationTitles(ctx, peer, refs)
+	if err != nil || len(out) != 0 {
+		t.Fatalf("hidden target leaked %v: %v", out, err)
+	}
+	if err := s.AuthorizeMedia(ctx, peer, post.Id, "photo", 1); !errors.Is(err, community.ErrNotFound) {
+		t.Fatal(err)
+	}
+	if _, visible, err := s.InspectModeration(ctx, peer, post.Id); !errors.Is(err, community.ErrNotFound) || visible {
+		t.Fatal(visible, err)
 	}
 }

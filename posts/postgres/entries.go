@@ -251,16 +251,19 @@ func scanEntryRow(kind community.Kind, rows pgx.Rows) (posts.Entry, error) {
 			linkedTarget, mutualAid       []byte
 			likeCount, collectCount, cCnt int32
 			boyaCourseID                  string
+			liked, collected, unavailable bool
 		)
 		if err := rows.Scan(
 			&id, &school, &authorIssuer, &authorSubject, &state, &revision, &createdAt, &updatedAt, &anonymous,
 			&zone, &channel, &title, &body, &tags, &images, &mediaRevision, &linkedTarget, &mutualAid,
-			&likeCount, &collectCount, &cCnt, &boyaCourseID,
+			&likeCount, &collectCount, &cCnt, &boyaCourseID, &unavailable, &liked, &collected,
 		); err != nil {
 			return posts.Entry{}, dbError(err)
 		}
-		return postEntryFromRow(id, school, authorIssuer, authorSubject, state, revision, createdAt, updatedAt, anonymous,
+		e, err := postEntryFromRow(id, school, authorIssuer, authorSubject, state, revision, createdAt, updatedAt, anonymous,
 			zone, channel, title, body, tags, images, mediaRevision, linkedTarget, mutualAid, likeCount, collectCount, cCnt, boyaCourseID)
+		e.Liked, e.Collected, e.TargetUnavailable = liked, collected, unavailable
+		return e, err
 	case community.Comment:
 		var postID, body string
 		if err := rows.Scan(
@@ -292,6 +295,13 @@ func scanEntryRow(kind community.Kind, rows pgx.Rows) (posts.Entry, error) {
 	}
 }
 
+func viewerReaction(actor community.Principal, action posts.Reaction) sq.SelectBuilder {
+	return sq.Select("1").From("community_posts.reactions r").
+		Where("r.school_id = posts.school_id AND r.post_id = posts.id").
+		Where(sq.Eq{"r.actor_issuer": actor.Issuer, "r.actor_subject": actor.Subject, "r.action": string(action)}).
+		Prefix("EXISTS (").Suffix(")")
+}
+
 func (t *transaction) ListEntries(kind community.Kind, f posts.PageFilter) ([]posts.Entry, error) {
 	var (
 		builder sq.SelectBuilder
@@ -299,11 +309,18 @@ func (t *transaction) ListEntries(kind community.Kind, f posts.PageFilter) ([]po
 	)
 	switch kind {
 	case community.Post:
+		missingCourse := sq.Select("1").From("community_posts.boya_courses bc").
+			Where("bc.school_id = posts.school_id AND bc.id = posts.boya_course_id").
+			Where(sq.Eq{"bc.state": string(sdk.BoyaCourseStatePublished)}).
+			Prefix("posts.boya_course_id IS NOT NULL AND NOT EXISTS (").Suffix(")")
 		builder = psql.Select(
 			"id", "school_id", "author_issuer", "author_subject", "state", "revision", "created_at", "updated_at", "anonymous",
 			"zone", "channel", "title", "body", "tags", "images", "media_revision", "linked_target", "mutual_aid",
 			"like_count", "collect_count", "comment_count", "coalesce(boya_course_id, '')::text",
-		).From("community_posts.posts")
+		).Column(missingCourse).
+			Column(viewerReaction(f.Actor, posts.Like)).
+			Column(viewerReaction(f.Actor, posts.Collect)).
+			From("community_posts.posts")
 	case community.Comment:
 		builder = psql.Select(
 			"id", "school_id", "author_issuer", "author_subject", "state", "revision", "created_at", "updated_at", "anonymous",

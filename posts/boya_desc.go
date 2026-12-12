@@ -15,7 +15,6 @@ import (
 )
 
 const (
-	boyaImageHost     = "bykc.buaa.edu.cn"
 	boyaTextLimit     = 16000
 	boyaHTMLLimit     = 32000
 	boyaHomeworkLimit = 4000
@@ -27,9 +26,25 @@ type BoyaDescription struct {
 	Images     []string
 }
 
-// NormalizeBoyaDescription is also used by catalog migrations.
-func NormalizeBoyaDescription(raw string) (BoyaDescription, error) {
-	doc, err := cleanBoyaDocument(raw)
+func boyaImageHost(origin string) (string, error) {
+	if origin == "" {
+		return "", nil
+	}
+	u, err := url.Parse(origin)
+	if err != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil || (u.Path != "" && u.Path != "/") || u.ForceQuery || u.RawQuery != "" || u.Fragment != "" {
+		return "", errors.New("invalid Boya HTTPS image origin")
+	}
+	return u.Host, nil
+}
+
+// NormalizeBoyaDescription resolves relative images only against the school's
+// trusted HTTPS origin. Without an origin, absolute image URLs still work.
+func NormalizeBoyaDescription(raw, origin string) (BoyaDescription, error) {
+	host, err := boyaImageHost(origin)
+	if err != nil {
+		return BoyaDescription{}, err
+	}
+	doc, err := cleanBoyaDocument(raw, host)
 	if err != nil {
 		return BoyaDescription{}, err
 	}
@@ -43,7 +58,7 @@ func NormalizeBoyaDescription(raw string) (BoyaDescription, error) {
 }
 
 func normalizeBoyaHomework(raw string) (string, error) {
-	doc, err := cleanBoyaDocument(raw)
+	doc, err := cleanBoyaDocument(raw, "")
 	if err != nil {
 		return "", err
 	}
@@ -51,13 +66,14 @@ func normalizeBoyaHomework(raw string) (string, error) {
 }
 
 type boyaDocument struct {
-	root   html.Node
-	text   strings.Builder
-	rich   bool
-	images []string
+	imageHost string
+	root      html.Node
+	text      strings.Builder
+	rich      bool
+	images    []string
 }
 
-func cleanBoyaDocument(raw string) (*boyaDocument, error) {
+func cleanBoyaDocument(raw, host string) (*boyaDocument, error) {
 	if !utf8.ValidString(raw) {
 		return nil, errors.New("invalid UTF-8 in Boya text")
 	}
@@ -66,7 +82,7 @@ func cleanBoyaDocument(raw string) (*boyaDocument, error) {
 	if err != nil {
 		return nil, err
 	}
-	var doc boyaDocument
+	doc := boyaDocument{imageHost: host}
 	for _, node := range nodes {
 		if node.Type == html.ElementNode {
 			doc.rich = true
@@ -120,12 +136,12 @@ func (d *boyaDocument) cleanElement(parent, source *html.Node) {
 	case "strong", "b", "em", "i", "u", "th", "td":
 		keep = true
 	case "a":
-		if href := boyaURL(attribute(source, "href"), false); href != "" {
+		if href := boyaURL(attribute(source, "href"), false, ""); href != "" {
 			keep = true
 			attrs = []html.Attribute{{Key: "href", Val: href}}
 		}
 	case "img":
-		src := boyaURL(attribute(source, "src"), true)
+		src := boyaURL(attribute(source, "src"), true, d.imageHost)
 		if src == "" {
 			return
 		}
@@ -165,7 +181,7 @@ func attribute(node *html.Node, key string) string {
 	return ""
 }
 
-func boyaURL(raw string, image bool) string {
+func boyaURL(raw string, image bool, imageHost string) string {
 	raw = strings.TrimSpace(raw)
 	if raw == "" || strings.ContainsRune(raw, '\\') || strings.ContainsFunc(raw, unicode.IsControl) {
 		return ""
@@ -175,7 +191,7 @@ func boyaURL(raw string, image bool) string {
 		return ""
 	}
 	if image && u.Scheme == "" && u.Host == "" && strings.HasPrefix(raw, "/") && !strings.HasPrefix(raw, "//") {
-		u.Scheme, u.Host = "https", boyaImageHost
+		u.Scheme, u.Host = "https", imageHost
 	}
 	u.Scheme = strings.ToLower(u.Scheme)
 	if (u.Scheme != "http" && u.Scheme != "https") || u.Hostname() == "" {
@@ -185,11 +201,8 @@ func boyaURL(raw string, image bool) string {
 		if strings.EqualFold(path.Base(u.Path), "spacer.gif") || strings.EqualFold(path.Base(u.Query().Get("file")), "spacer.gif") {
 			return ""
 		}
-		if strings.EqualFold(u.Hostname(), boyaImageHost) && u.Scheme == "http" {
-			u.Scheme = "https"
-			if u.Port() == "80" {
-				u.Host = boyaImageHost
-			}
+		if u.Scheme == "http" && strings.EqualFold(strings.TrimSuffix(u.Host, ":80"), imageHost) {
+			u.Scheme, u.Host = "https", imageHost
 		}
 	}
 	final := u.String()

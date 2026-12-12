@@ -11,6 +11,7 @@ generate:
 check:
 	test -n "$(STUHELPER_COMMUNITY_TEST_DSN)" || (echo "Use scripts/check-with-postgres.sh"; exit 1)
 	pnpm exec stuhelper-check repository
+	pnpm exec stuhelper-check contracts
 	pnpm exec stuhelper-check docs
 	node scripts/generate.mjs --check
 	pnpm exec stuhelper-check standards --gates=go-pgxpool,go-sqlc,go-outbox,go-etag --require-l3-cache --require-outbox

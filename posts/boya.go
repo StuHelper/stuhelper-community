@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 	"unicode"
@@ -74,49 +75,73 @@ func (s *Service) GetBoyaCourse(ctx context.Context, actor community.Principal, 
 }
 
 func (s *Service) ListBoyaCourses(ctx context.Context, actor community.Principal, p sdk.ListBoyaCoursesParams) (sdk.BoyaCoursePage, error) {
-	out := sdk.BoyaCoursePage{Items: []sdk.BoyaCourse{}}
+	load, _, err := s.prepareBoyaCourses(ctx, actor, p)
+	if err != nil {
+		return sdk.BoyaCoursePage{}, err
+	}
+	return load()
+}
+
+// ConditionalBoyaCourses validates the complete query before checking an ETag.
+// A changed school policy may change the effective page size at the same URL.
+func (s *Service) ConditionalBoyaCourses(ctx context.Context, actor community.Principal, p sdk.ListBoyaCoursesParams) (string, func() (any, error), error) {
+	load, size, err := s.prepareBoyaCourses(ctx, actor, p)
+	if err != nil {
+		return "", nil, err
+	}
+	rev, err := s.repo.BoyaCoursesRevision(ctx, p.SchoolId)
+	if err != nil {
+		return "", nil, err
+	}
+	return rev + ":" + strconv.Itoa(size), func() (any, error) { return load() }, nil
+}
+
+func (s *Service) prepareBoyaCourses(ctx context.Context, actor community.Principal, p sdk.ListBoyaCoursesParams) (func() (sdk.BoyaCoursePage, error), int, error) {
 	if err := s.authorize(ctx, actor, p.SchoolId, community.Read); err != nil {
-		return out, err
+		return nil, 0, err
 	}
 	lim, err := s.limits(ctx, p.SchoolId)
 	if err != nil {
-		return out, err
+		return nil, 0, err
 	}
 	if (p.Q != nil && !validText(*p.Q, 1, 120)) ||
 		(p.StartsFrom != nil && p.StartsBefore != nil && !p.StartsFrom.Before(*p.StartsBefore)) {
-		return out, community.ErrInput
+		return nil, 0, community.ErrInput
 	}
 	for _, filter := range []*string{p.Category, p.Campus, p.College, p.Semester} {
 		if filter != nil && !validText(*filter, 1, 255) {
-			return out, community.ErrInput
+			return nil, 0, community.ErrInput
 		}
 	}
 	f := CourseFilter{School: p.SchoolId, Q: value(p.Q), Category: value(p.Category), Campus: value(p.Campus), College: value(p.College), Semester: value(p.Semester), StartsFrom: p.StartsFrom, StartsBefore: p.StartsBefore}
 	cursor, err := parseCursor(value(p.Cursor), f)
 	if err != nil {
-		return out, err
+		return nil, 0, err
 	}
 	size, err := pageLimit(p.Limit, lim)
 	if err != nil {
-		return out, err
+		return nil, 0, err
 	}
 	f.BeforeStart, f.BeforeID, f.Limit = cursor.At, cursor.ID, size+1
-	err = s.repo.Transaction(ctx, func(tx Tx) error {
-		rows, err := tx.ListCourses(f)
-		if err != nil {
-			return err
-		}
-		if len(rows) > size {
-			rows = rows[:size]
-			last := rows[size-1]
-			out.NextCursor = cursor.next(last.StartAt, last.Id)
-		}
-		for _, c := range rows {
-			out.Items = append(out.Items, courseView(c))
-		}
-		return nil
-	})
-	return out, err
+	return func() (sdk.BoyaCoursePage, error) {
+		out := sdk.BoyaCoursePage{Items: []sdk.BoyaCourse{}}
+		err := s.repo.Transaction(ctx, func(tx Tx) error {
+			rows, err := tx.ListCourses(f)
+			if err != nil {
+				return err
+			}
+			if len(rows) > size {
+				rows = rows[:size]
+				last := rows[size-1]
+				out.NextCursor = cursor.next(last.StartAt, last.Id)
+			}
+			for _, c := range rows {
+				out.Items = append(out.Items, courseView(c))
+			}
+			return nil
+		})
+		return out, err
+	}, size, nil
 }
 
 func (s *Service) CreateBoyaMaterial(ctx context.Context, actor community.Principal, school, id, key string, in sdk.CreateBoyaMaterial) (sdk.ContentReceipt, error) {
@@ -231,45 +256,54 @@ func sanitizeBoyaQrPayload(raw string) (string, error) {
 	return payload, nil
 }
 
-func (s *Service) boyaAttachmentView(ctx context.Context, actor community.Principal, object community.Object, attachment BoyaAttachment) (*sdk.BoyaQrAttachment, error) {
+func boyaAttachmentView(e Entry, refs map[community.ImageReference]string, attachment BoyaAttachment) (*sdk.BoyaQrAttachment, error) {
 	if attachment.QrPayload != "" {
 		return &sdk.BoyaQrAttachment{QrPayload: &attachment.QrPayload}, nil
 	}
 	if attachment.Image == "" {
 		return nil, nil
 	}
-	ids, err := s.host.Media.ReadImages(ctx, actor, object, []string{attachment.Image})
-	if err != nil || len(ids) == 0 {
-		return nil, err
+	id, ok := refs[imageRef(e, attachment.Image)]
+	if !ok {
+		return nil, nil
 	}
-	if len(ids) != 1 || !validID(ids[0]) {
+	if !validID(id) {
 		return nil, community.ErrUnavailable
 	}
-	return &sdk.BoyaQrAttachment{Image: new(ids[0])}, nil
+	return &sdk.BoyaQrAttachment{Image: &id}, nil
 }
 
 func (s *Service) ListBoyaMaterials(ctx context.Context, actor community.Principal, id string, p sdk.ListBoyaMaterialsParams) (sdk.BoyaMaterialPage, error) {
 	if !validID(id) {
 		return sdk.BoyaMaterialPage{}, community.ErrInput
 	}
-	items, next, err := listEntries(ctx, s, actor, community.BoyaMaterial, PageFilter{School: p.SchoolId, ParentID: id}, p.Cursor, p.Limit, func(v *sdk.BoyaMaterial) *sdk.Author { return &v.Author },
-		func(tx Tx) error {
-			_, err := publishedCourse(tx, p.SchoolId, id)
-			return err
-		}, func(_ Tx, e Entry) (sdk.BoyaMaterial, bool, error) {
-			checkIn, err := s.boyaAttachmentView(ctx, actor, e.Object, e.CheckInAttachment)
-			if err != nil {
-				return sdk.BoyaMaterial{}, false, err
-			}
-			checkOut, err := s.boyaAttachmentView(ctx, actor, e.Object, e.CheckOutAttachment)
-			return sdk.BoyaMaterial{
-				Id: e.ID, SchoolId: e.School, BoyaCourseId: e.ParentID,
-				Title: &e.Title, Description: &e.Body, Tags: &e.Tags,
-				CheckInAttachment: checkIn, CheckOutAttachment: checkOut,
-				Anonymous: &e.Anonymous, State: e.State, Revision: e.Revision, CreatedAt: e.CreatedAt,
-				AttendanceTags: e.AttendanceTags,
-			}, true, err
-		})
+	entries, next, err := s.listEntries(ctx, actor, community.BoyaMaterial, PageFilter{School: p.SchoolId, ParentID: id}, p.Cursor, p.Limit)
+	if err != nil {
+		return sdk.BoyaMaterialPage{}, err
+	}
+	refs, err := s.pageImages(ctx, actor, entries)
+	if err != nil {
+		return sdk.BoyaMaterialPage{}, err
+	}
+	items := make([]sdk.BoyaMaterial, len(entries))
+	for i, e := range entries {
+		checkIn, err := boyaAttachmentView(e, refs, e.CheckInAttachment)
+		if err != nil {
+			return sdk.BoyaMaterialPage{}, err
+		}
+		checkOut, err := boyaAttachmentView(e, refs, e.CheckOutAttachment)
+		if err != nil {
+			return sdk.BoyaMaterialPage{}, err
+		}
+		items[i] = sdk.BoyaMaterial{
+			Id: e.ID, SchoolId: e.School, BoyaCourseId: e.ParentID,
+			Title: &e.Title, Description: &e.Body, Tags: &e.Tags,
+			CheckInAttachment: checkIn, CheckOutAttachment: checkOut,
+			Anonymous: &e.Anonymous, State: e.State, Revision: e.Revision, CreatedAt: e.CreatedAt,
+			AttendanceTags: e.AttendanceTags,
+		}
+	}
+	err = s.fillAuthors(ctx, actor, entries, func(i int) *sdk.Author { return &items[i].Author })
 	return sdk.BoyaMaterialPage{Items: items, NextCursor: next}, err
 }
 
@@ -314,14 +348,22 @@ func courseView(c Course) sdk.BoyaCourse {
 
 // BoyaSynchronizer ingests public snapshots without loading HTTP host ports.
 type BoyaSynchronizer struct {
-	repo Repository
+	repo         Repository
+	imageOrigins map[string]string
 }
 
-func NewBoyaSynchronizer(repo Repository) (*BoyaSynchronizer, error) {
+func NewBoyaSynchronizer(repo Repository, imageOrigins map[string]string) (*BoyaSynchronizer, error) {
 	if repo == nil {
 		return nil, community.ErrInvalidConfig
 	}
-	return &BoyaSynchronizer{repo: repo}, nil
+	origins := make(map[string]string, len(imageOrigins))
+	for school, origin := range imageOrigins {
+		if _, err := boyaImageHost(origin); err != nil || !validID(school) {
+			return nil, community.ErrInvalidConfig
+		}
+		origins[school] = origin
+	}
+	return &BoyaSynchronizer{repo: repo, imageOrigins: origins}, nil
 }
 
 func (s *BoyaSynchronizer) BoyaWatermark(ctx context.Context, school string) (BoyaWatermark, error) {
@@ -367,12 +409,12 @@ func validateCourse(in sdk.BoyaCourse) bool {
 		(in.HomeworkStartAt == nil || in.HomeworkEndAt == nil || !in.HomeworkEndAt.Before(*in.HomeworkStartAt))
 }
 
-func normalizeBoyaCourseText(row *sdk.BoyaCourse) error {
+func normalizeBoyaCourseText(row *sdk.BoyaCourse, origin string) error {
 	raw := row.Description
 	if body := value(row.DescriptionHtml); strings.TrimSpace(body) != "" {
 		raw = body
 	}
-	description, err := NormalizeBoyaDescription(raw)
+	description, err := NormalizeBoyaDescription(raw, origin)
 	if err != nil {
 		return community.ErrInput
 	}
@@ -442,7 +484,7 @@ func (s *BoyaSynchronizer) UpsertBoyaCourses(ctx context.Context, school string,
 	sort.Slice(rows, func(i, j int) bool { return rows[i].ExternalId < rows[j].ExternalId })
 	for i := range rows {
 		row := &rows[i]
-		if err := normalizeBoyaCourseText(row); err != nil {
+		if err := normalizeBoyaCourseText(row, s.imageOrigins[school]); err != nil {
 			return nil, err
 		}
 		if err := normalizeBoyaPublicFields(row); err != nil {
